@@ -2098,31 +2098,10 @@ div.ui.errorPopup.message {
 }
 
 /* Full-graph Everyone canvas */
-.full-tree-container {
-  overflow: hidden !important;
-  position: relative;
-}
-
-.full-tree-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-  user-select: none;
-}
-
-.full-tree-svg:active {
-  cursor: grabbing;
-}
-
-.full-tree-node {
-  cursor: pointer;
-}
-
 .full-tree-badge {
-  position: absolute;
-  top: 12px;
-  right: 14px;
+  position: fixed;
+  bottom: 18px;
+  left: 72px;
   z-index: 15;
   display: inline-flex;
   align-items: center;

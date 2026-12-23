@@ -13,6 +13,7 @@ import {DEFAULT_PLACE_DISPLAY_COUNT, shortenPlace} from '../util/place_util';
 import {usePrevious} from '../util/previous-hook';
 import {ChartProps, ChartType} from './chart_types';
 import {ChartWrapper, ZOOM_FACTOR} from './chart_wrapper';
+import {EveryoneBadge} from './everyone_badge';
 
 export function Chart(props: ChartProps) {
   const chartWrapper = useRef(new ChartWrapper());
@@ -112,7 +113,8 @@ export function Chart(props: ChartProps) {
 
   const canExpandAll =
     props.chartType !== ChartType.Fancy &&
-    props.chartType !== ChartType.Donatso;
+    props.chartType !== ChartType.Donatso &&
+    props.chartType !== ChartType.Everyone;
 
   return (
     <div id="svgContainer">
@@ -184,6 +186,12 @@ export function Chart(props: ChartProps) {
           </Tooltip>
         )}
       </div>
+      {props.chartType === ChartType.Everyone && (
+        <EveryoneBadge
+          data={props.data}
+          onShowPerson={(id) => chartWrapper.current.showPerson(id)}
+        />
+      )}
       <svg id="chartSvg">
         <g id="chart" data-testid="chart" />
       </svg>

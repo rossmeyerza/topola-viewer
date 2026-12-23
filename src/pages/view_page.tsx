@@ -26,7 +26,6 @@ import {
   getGenerationsDown,
   getGenerationsUp,
 } from '../sidepanel/config/config';
-import {FullTreeView} from '../views/full_tree_view';
 import {getUrlForArgs} from '../util/url_args';
 import {SidePanel} from '../sidepanel/side-panel';
 import {useColorScheme} from '../theme/color_scheme';
@@ -257,18 +256,6 @@ export function ViewPage() {
   function renderChart(selection: IndiInfo) {
     if (!data) {
       return null;
-    }
-    if (chartType === ChartType.Everyone) {
-      return (
-        <FullTreeView
-          data={data.chartData}
-          selection={selection}
-          anchorIndiId={anchorIndiId}
-          colorScheme={resolved}
-          onSelection={onSelection}
-          onFirstRender={() => setLoadingStatus('')}
-        />
-      );
     }
     if (chartType === ChartType.Donatso) {
       return (

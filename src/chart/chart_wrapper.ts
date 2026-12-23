@@ -20,7 +20,6 @@ import {
   LayoutResult,
   Slot,
   StyleScheme,
-  Chart as TopolaChart,
   ViewState,
 } from 'topola/core';
 import {
@@ -55,6 +54,7 @@ import {
   Titles,
 } from '../sidepanel/config/config';
 import {ChartProps, ChartType} from './chart_types';
+import {FullGraphChart, ViewerChart} from './full_graph_chart';
 import {createTransitConfig, TransitLabels, TransitTheme} from './transit_look';
 
 /** How much to zoom when using the +/- buttons. */
@@ -241,7 +241,7 @@ function buildSchemes(
 }
 
 export class ChartWrapper {
-  private chart?: TopolaChart<ViewerChartTheme>;
+  private chart?: ViewerChart<ViewerChartTheme>;
   /** The d3 zoom behavior object. */
   private zoomBehavior?: ZoomBehavior<Element, unknown>;
   private graph?: ModelGraph;
@@ -358,6 +358,27 @@ export class ChartWrapper {
     select('#chart').attr('transform', `scale(${fitScale})`);
     parent.scrollLeft = Math.max(0, (layout.size[0] * fitScale - parent.clientWidth) / 2);
     parent.scrollTop = Math.max(0, (layout.size[1] * fitScale - parent.clientHeight) / 2);
+  }
+
+  /** Scrolls a person into view without selecting them. */
+  showPerson(id: string) {
+    const layout = this.lastLayout;
+    const node = layout?.nodes.find(
+      (n) => n.indiId === id || n.spouseId === id,
+    );
+    const parent = select('#svgContainer') as Selection<
+      Element,
+      unknown,
+      BaseType,
+      unknown
+    >;
+    if (layout && node && this.zoomBehavior) {
+      this.recenterOnFontLoad = false;
+      const x = layout.origin[0] + node.x;
+      const y = layout.origin[1] + node.y;
+      parent.call(this.zoomBehavior.scaleTo, 1);
+      parent.call(this.zoomBehavior.translateTo, x, y);
+    }
   }
 
   dispose() {
@@ -734,6 +755,16 @@ export class ChartWrapper {
     const activeFont = props.fontFamily ?? DEFAULT_FONT_FAMILY;
     void ensureChartFontLoaded(activeFont);
 
+    // Everyone has a chart of its own, which is made for one set of data.
+    const isEveryone = props.chartType === ChartType.Everyone;
+    const wasEveryone = this.lastChartType === ChartType.Everyone;
+    if (
+      isEveryone !== wasEveryone ||
+      (isEveryone && this.lastData !== props.data)
+    ) {
+      this.dispose();
+    }
+
     if (!this.graph || this.lastData !== props.data) {
       this.graph = createModelGraph(props.data);
       this.lastData = props.data;
@@ -766,10 +797,11 @@ export class ChartWrapper {
       if (containerNode) {
         containerNode.innerHTML = '';
       }
-      chart = createChart<ViewerChartTheme>({
-        svg: '#chart',
-        config: this.buildConfig(props, this.graph, intl, false),
-      });
+      const config = this.buildConfig(props, this.graph, intl, false);
+      chart =
+        isEveryone && containerNode
+          ? new FullGraphChart(containerNode, props.data, config)
+          : createChart<ViewerChartTheme>({svg: '#chart', config});
       this.chart = chart;
       chart.update(viewState);
     } else if (args.initialRender) {

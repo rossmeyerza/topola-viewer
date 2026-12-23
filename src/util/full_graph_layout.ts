@@ -1,599 +1,538 @@
-import type {ModelData, PersonRecord} from 'topola/model';
+import type {
+  LayoutLink,
+  LayoutNode,
+  MeasuredNode,
+  SizeNodeInput,
+} from 'topola/core';
+import type {FamilyRecord, ModelData, PersonRecord} from 'topola/model';
+import {orderAndPlaceBlocks} from './full_graph_placement';
 
-export interface FullGraphNode {
-  id: string;
-  name: string;
-  firstLine: string;
-  secondLine: string;
-  years: string;
-  sex?: string;
-  gen: number;
-  componentIndex: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  birthYear?: number;
+/** A person or a couple with their family box, as Topola draws them. */
+export interface PlanNode extends SizeNodeInput {
+  row: number;
 }
 
-export interface FullGraphEdge {
-  key: string;
-  kind: 'parentChild' | 'marriage' | 'extraMarriage';
-  fromId: string;
-  toId: string;
-  path: string;
+/** Nodes that stay next to each other: a couple and their other partners. */
+export interface PlanBlock {
+  row: number;
+  component: number;
+  nodeIds: string[];
 }
 
-export interface GenerationBand {
-  gen: number;
-  y: number;
-  height: number;
-  count: number;
-  minYear?: number;
-  maxYear?: number;
+/** Who goes in which node, row and block. It does not depend on sizes. */
+export interface FullGraphPlan {
+  nodes: Map<string, PlanNode>;
+  blocks: PlanBlock[];
+  links: LayoutLink[];
+  nodeOfPerson: Map<string, string>;
+  /** Connected parts of the tree, the largest first. */
+  components: string[][];
+  rowCount: number;
 }
 
-export interface FullGraphLayout {
-  nodes: FullGraphNode[];
-  edges: FullGraphEdge[];
-  bands: GenerationBand[];
-  width: number;
-  height: number;
-  componentSizes: number[];
-  adjacency: Map<string, Set<string>>;
+export interface FullGraphSpacing {
+  siblingSpacing: number;
+  generationSpacing: number;
+  margin: number;
 }
 
-const CARD_W = 148;
-const CARD_H = 54;
-const SPOUSE_GAP = 14;
-const UNIT_GAP = 22;
-const ROW_GAP = 72;
-const COMP_GAP = 84;
-const PAD_X = 76;
-const PAD_TOP = 64;
-const PAD_BOTTOM = 64;
-
-function getYear(p: PersonRecord, kind: 'birth' | 'death'): number | undefined {
-  const ev = p[kind];
-  return ev?.date?.year ?? ev?.dateRange?.from?.year ?? ev?.dateRange?.to?.year;
+export interface PlacedFullGraph {
+  size: [number, number];
+  /** Nodes in the coordinates of the chart, from its top left corner. */
+  nodes: LayoutNode[];
+  /** The height of the horizontal part of each parent-child link. */
+  laneY: Map<string, number>;
 }
 
-function formatYears(p: PersonRecord): string {
-  const b = getYear(p, 'birth');
-  const d = getYear(p, 'death');
-  if (b !== undefined && d !== undefined) {
-    return `${b} – ${d}`;
-  }
-  if (b !== undefined) {
-    return `b. ${b}`;
-  }
-  if (d !== undefined) {
-    return `d. ${d}`;
-  }
-  return '';
+/** The least distance between two horizontal link parts that overlap. */
+const LANE_SPACING = 8;
+/** How far a link to a partner further away steps above the boxes. */
+const HOP_OFFSET = 6;
+
+interface Relations {
+  people: Map<string, PersonRecord>;
+  parents: Map<string, string[]>;
+  children: Map<string, string[]>;
+  spouses: Map<string, string[]>;
 }
 
-function splitName(p: PersonRecord): {name: string; firstLine: string; secondLine: string} {
-  const first = (p.firstName || '').trim();
-  const last = (p.lastName || '').trim();
-  const full = [first, last].filter(Boolean).join(' ') || p.id;
-  const clip = (s: string, max: number) =>
-    s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
-  if (first && last) {
-    return {name: full, firstLine: clip(first, 21), secondLine: clip(last, 21)};
-  }
-  return {name: full, firstLine: clip(full, 21), secondLine: ''};
+function birthYear(person: PersonRecord | undefined): number | undefined {
+  const birth = person?.birth;
+  return (
+    birth?.date?.year ??
+    birth?.dateRange?.from?.year ??
+    birth?.dateRange?.to?.year
+  );
 }
 
-function median(values: number[]): number | undefined {
-  if (values.length === 0) {
-    return undefined;
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid];
+function partnersOf(fam: FamilyRecord, people: Map<string, unknown>): string[] {
+  return [fam.husb, fam.wife].filter(
+    (id, index, all): id is string =>
+      id !== undefined && people.has(id) && all.indexOf(id) === index,
+  );
 }
 
-interface LayoutUnit {
-  id: string;
-  members: string[];
-  gen: number;
-  componentIndex: number;
-  x: number;
-  width: number;
+function childrenOf(fam: FamilyRecord, people: Map<string, unknown>): string[] {
+  return [...new Set(fam.children ?? [])].filter((id) => people.has(id));
 }
 
-/** Computes a non-overlapping, generation-aligned full-graph layout for every person. */
-export function computeFullGraphLayout(
-  data: ModelData,
-  anchorId?: string,
-): FullGraphLayout {
-  const indiMap = new Map<string, PersonRecord>();
-  for (const p of data.indis) {
-    indiMap.set(p.id, p);
-  }
-  const famMap = new Map(data.fams.map((f) => [f.id, f]));
-
-  const parentsOf = new Map<string, string[]>();
-  const childrenOf = new Map<string, string[]>();
-  const spousesOf = new Map<string, string[]>();
-  const adjacency = new Map<string, Set<string>>();
-
-  for (const p of data.indis) {
-    parentsOf.set(p.id, []);
-    childrenOf.set(p.id, []);
-    spousesOf.set(p.id, []);
-    adjacency.set(p.id, new Set());
-  }
-
-  const pushUnique = (map: Map<string, string[]>, key: string, val: string) => {
-    const arr = map.get(key);
-    if (arr && !arr.includes(val) && key !== val) {
-      arr.push(val);
+function buildRelations(data: ModelData): Relations {
+  const people = new Map(data.indis.map((p) => [p.id, p]));
+  const emptyLists = () =>
+    new Map(data.indis.map((p): [string, string[]] => [p.id, []]));
+  const relations = {
+    people,
+    parents: emptyLists(),
+    children: emptyLists(),
+    spouses: emptyLists(),
+  };
+  const add = (map: Map<string, string[]>, from: string, to: string) => {
+    const list = map.get(from);
+    if (from !== to && list && !list.includes(to)) {
+      list.push(to);
     }
   };
-
-  for (const f of data.fams) {
-    const husb = f.husb && indiMap.has(f.husb) ? f.husb : undefined;
-    const wife = f.wife && indiMap.has(f.wife) ? f.wife : undefined;
-    if (husb && wife) {
-      pushUnique(spousesOf, husb, wife);
-      pushUnique(spousesOf, wife, husb);
-      adjacency.get(husb)?.add(wife);
-      adjacency.get(wife)?.add(husb);
-    }
-    for (const c of f.children || []) {
-      if (!indiMap.has(c)) {
-        continue;
-      }
-      if (husb) {
-        pushUnique(parentsOf, c, husb);
-        pushUnique(childrenOf, husb, c);
-        adjacency.get(c)?.add(husb);
-        adjacency.get(husb)?.add(c);
-      }
-      if (wife) {
-        pushUnique(parentsOf, c, wife);
-        pushUnique(childrenOf, wife, c);
-        adjacency.get(c)?.add(wife);
-        adjacency.get(wife)?.add(c);
+  for (const fam of data.fams) {
+    const partners = partnersOf(fam, people);
+    for (const a of partners) {
+      partners.forEach((b) => add(relations.spouses, a, b));
+      for (const child of childrenOf(fam, people)) {
+        add(relations.children, a, child);
+        add(relations.parents, child, a);
       }
     }
   }
+  return relations;
+}
 
-  // 1. Connected components
-  const visited = new Set<string>();
+function findComponents({people, parents, children, spouses}: Relations) {
+  const seen = new Set<string>();
   const components: string[][] = [];
-  for (const p of data.indis) {
-    if (visited.has(p.id)) {
+  for (const start of people.keys()) {
+    if (seen.has(start)) {
       continue;
     }
-    const comp: string[] = [];
-    const queue = [p.id];
-    visited.add(p.id);
-    while (queue.length > 0) {
-      const curr = queue.shift() as string;
-      comp.push(curr);
-      for (const nxt of adjacency.get(curr) || []) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          queue.push(nxt);
-        }
-      }
-    }
-    components.push(comp);
-  }
-  components.sort((a, b) => b.length - a.length);
-
-  // 2. Assign generation row per component (BFS from anchor or oldest person)
-  const genOf = new Map<string, number>();
-  const compOf = new Map<string, number>();
-
-  const assignComponentGens = (comp: string[], compIdx: number) => {
-    const start =
-      anchorId && comp.includes(anchorId)
-        ? anchorId
-        : [...comp].sort(
-            (a, b) =>
-              (getYear(indiMap.get(a) as PersonRecord, 'birth') ?? 9999) -
-              (getYear(indiMap.get(b) as PersonRecord, 'birth') ?? 9999),
-          )[0];
-    genOf.set(start, 0);
-    compOf.set(start, compIdx);
-    const queue = [start];
-    while (queue.length > 0) {
-      const curr = queue.shift() as string;
-      const g = genOf.get(curr) as number;
-      for (const par of parentsOf.get(curr) || []) {
-        if (!genOf.has(par)) {
-          genOf.set(par, g - 1);
-          compOf.set(par, compIdx);
-          queue.push(par);
-        }
-      }
-      for (const ch of childrenOf.get(curr) || []) {
-        if (!genOf.has(ch)) {
-          genOf.set(ch, g + 1);
-          compOf.set(ch, compIdx);
-          queue.push(ch);
-        }
-      }
-      for (const sp of spousesOf.get(curr) || []) {
-        if (!genOf.has(sp)) {
-          genOf.set(sp, g);
-          compOf.set(sp, compIdx);
-          queue.push(sp);
-        }
-      }
-    }
-
-    // Refine so every parent sits strictly above their child whenever possible.
-    for (let iter = 0; iter < 6; iter++) {
-      let changed = false;
-      for (const id of comp) {
-        const pars = parentsOf.get(id) || [];
-        if (pars.length === 0) {
-          continue;
-        }
-        const maxParGen = Math.max(...pars.map((p) => genOf.get(p) as number));
-        const currGen = genOf.get(id) as number;
-        if (currGen <= maxParGen) {
-          genOf.set(id, maxParGen + 1);
-          changed = true;
-        }
-      }
-      if (!changed) {
-        break;
-      }
-    }
-  };
-
-  components.forEach((comp, idx) => assignComponentGens(comp, idx));
-
-  // Align secondary components to primary component by median birth year.
-  if (components.length > 1) {
-    const primaryYearsByGen = new Map<number, number[]>();
-    for (const id of components[0]) {
-      const by = getYear(indiMap.get(id) as PersonRecord, 'birth');
-      const g = genOf.get(id) as number;
-      if (by !== undefined) {
-        const arr = primaryYearsByGen.get(g) || [];
-        arr.push(by);
-        primaryYearsByGen.set(g, arr);
-      }
-    }
-    const genMedians = Array.from(primaryYearsByGen.entries())
-      .map(([g, ys]) => ({g, med: median(ys) as number}))
-      .sort((a, b) => a.med - b.med);
-
-    for (let cIdx = 1; cIdx < components.length; cIdx++) {
-      const comp = components[cIdx];
-      const baseMember = comp
-        .map((id) => ({
-          id,
-          by: getYear(indiMap.get(id) as PersonRecord, 'birth'),
-        }))
-        .find((x) => x.by !== undefined);
-      if (baseMember && baseMember.by !== undefined && genMedians.length > 0) {
-        let closest = genMedians[0];
-        for (const gm of genMedians) {
-          if (Math.abs(gm.med - baseMember.by) < Math.abs(closest.med - baseMember.by)) {
-            closest = gm;
+    seen.add(start);
+    const component = [start];
+    // The loop also visits the people that it adds to the end of the list.
+    for (const id of component) {
+      for (const map of [parents, spouses, children]) {
+        for (const next of map.get(id) ?? []) {
+          if (!seen.has(next)) {
+            seen.add(next);
+            component.push(next);
           }
         }
-        const shift = closest.g - (genOf.get(baseMember.id) as number);
-        for (const id of comp) {
-          genOf.set(id, (genOf.get(id) as number) + shift);
+      }
+    }
+    components.push(component);
+  }
+  return components.sort((a, b) => b.length - a.length);
+}
+
+/** Returns the connected parts of the tree, the largest first. */
+export function getTreeComponents(data: ModelData): string[][] {
+  return findComponents(buildRelations(data));
+}
+
+/** Gives rows to the people of a component, counted from its first person. */
+function assignRows(
+  component: string[],
+  relations: Relations,
+  rows: Map<string, number>,
+) {
+  rows.set(component[0], 0);
+  const queue = [component[0]];
+  for (const id of queue) {
+    const row = rows.get(id) ?? 0;
+    const steps: [Map<string, string[]>, number][] = [
+      [relations.parents, -1],
+      [relations.spouses, 0],
+      [relations.children, 1],
+    ];
+    for (const [map, step] of steps) {
+      for (const next of map.get(id) ?? []) {
+        if (!rows.has(next)) {
+          rows.set(next, row + step);
+          queue.push(next);
         }
       }
     }
   }
-
-  // Normalize generation indices so oldest generation is 0.
-  const allGens = Array.from(genOf.values());
-  const minGen = allGens.length > 0 ? Math.min(...allGens) : 0;
-  for (const [id, g] of genOf.entries()) {
-    genOf.set(id, g - minGen);
-  }
-  const maxGen = allGens.length > 0 ? Math.max(...allGens) - minGen : 0;
-
-  // 3. Pair same-generation spouses into non-overlapping layout units.
-  const placedInUnit = new Set<string>();
-  const unitsByGen = new Map<number, LayoutUnit[]>();
-  const unitOfPerson = new Map<string, LayoutUnit>();
-  const pairedMarriages = new Set<string>();
-
-  const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-
-  const ensureGen = (g: number) => {
-    let arr = unitsByGen.get(g);
-    if (!arr) {
-      arr = [];
-      unitsByGen.set(g, arr);
-    }
-    return arr;
-  };
-
-  for (let g = 0; g <= maxGen; g++) {
-    const membersInGen = data.indis
-      .map((p) => p.id)
-      .filter((id) => genOf.get(id) === g)
-      .sort((a, b) => {
-        const ca = compOf.get(a) ?? 0;
-        const cb = compOf.get(b) ?? 0;
-        if (ca !== cb) {
-          return ca - cb;
+  // A marriage between generations can leave a child level with a parent. Move
+  // such children down. The limit stops the loop when the data has a cycle.
+  for (let pass = 0; pass < 6; pass++) {
+    for (const id of component) {
+      for (const parent of relations.parents.get(id) ?? []) {
+        const below = (rows.get(parent) ?? 0) + 1;
+        if ((rows.get(id) ?? 0) < below) {
+          rows.set(id, below);
         }
-        const pa = splitName(indiMap.get(a) as PersonRecord).name;
-        const pb = splitName(indiMap.get(b) as PersonRecord).name;
-        return pa.localeCompare(pb);
-      });
+      }
+    }
+  }
+}
 
-    for (const id of membersInGen) {
-      if (placedInUnit.has(id)) {
-        continue;
+/** Moves an unlinked component to the rows of the people born at that time. */
+function alignByBirthYear(
+  component: string[],
+  main: string[],
+  people: Map<string, PersonRecord>,
+  rows: Map<string, number>,
+) {
+  const known = component.find((id) => birthYear(people.get(id)) !== undefined);
+  const year = known === undefined ? undefined : birthYear(people.get(known));
+  if (known === undefined || year === undefined) {
+    return;
+  }
+  let nearest: string | undefined;
+  let nearestGap = Infinity;
+  for (const id of main) {
+    const gap = Math.abs((birthYear(people.get(id)) ?? Infinity) - year);
+    if (gap < nearestGap) {
+      nearest = id;
+      nearestGap = gap;
+    }
+  }
+  if (nearest) {
+    const shift = (rows.get(nearest) ?? 0) - (rows.get(known) ?? 0);
+    component.forEach((id) => rows.set(id, (rows.get(id) ?? 0) + shift));
+  }
+}
+
+function computeRows(components: string[][], relations: Relations) {
+  const rows = new Map<string, number>();
+  components.forEach((component, index) => {
+    assignRows(component, relations, rows);
+    if (index > 0) {
+      alignByBirthYear(component, components[0], relations.people, rows);
+    }
+  });
+  let first = Infinity;
+  rows.forEach((row) => (first = Math.min(first, row)));
+  rows.forEach((row, id) => rows.set(id, row - first));
+  return rows;
+}
+
+/** Puts the people into nodes and blocks. Everyone gets exactly one place. */
+class PlanBuilder {
+  readonly nodes = new Map<string, PlanNode>();
+  readonly blocks: PlanBlock[] = [];
+  readonly links: LayoutLink[] = [];
+  readonly nodeOfPerson = new Map<string, string>();
+  private readonly familiesOf = new Map<string, FamilyRecord[]>();
+
+  constructor(
+    private readonly data: ModelData,
+    private readonly people: Map<string, PersonRecord>,
+    private readonly rows: Map<string, number>,
+  ) {
+    for (const fam of data.fams) {
+      for (const id of partnersOf(fam, people)) {
+        this.familiesOf.set(id, [...(this.familiesOf.get(id) ?? []), fam]);
       }
-      const sameGenSpouse = (spousesOf.get(id) || []).find(
-        (sp) =>
-          !placedInUnit.has(sp) &&
-          genOf.get(sp) === g &&
-          compOf.get(sp) === compOf.get(id),
-      );
-      const members = sameGenSpouse ? [id, sameGenSpouse] : [id];
-      if (sameGenSpouse) {
-        const sA = indiMap.get(id)?.sex;
-        const sB = indiMap.get(sameGenSpouse)?.sex;
-        if (sA === 'F' && sB === 'M') {
-          members.reverse();
-        }
-        pairedMarriages.add(pairKey(id, sameGenSpouse));
-      }
-      const unit: LayoutUnit = {
-        id: `u_${members.join('_')}`,
-        members,
-        gen: g,
-        componentIndex: compOf.get(id) ?? 0,
-        x: 0,
-        width: members.length * CARD_W + (members.length - 1) * SPOUSE_GAP,
-      };
-      for (const m of members) {
-        placedInUnit.add(m);
-        unitOfPerson.set(m, unit);
-      }
-      ensureGen(g).push(unit);
     }
   }
 
-  // Initial X positions per row
-  const packRow = (g: number) => {
-    const units = unitsByGen.get(g) || [];
-    let cursor = PAD_X;
-    let prevComp = units[0]?.componentIndex ?? 0;
-    for (const u of units) {
-      if (u.componentIndex !== prevComp) {
-        cursor += COMP_GAP - UNIT_GAP;
-        prevComp = u.componentIndex;
-      }
-      u.x = cursor;
-      cursor += u.width + UNIT_GAP;
-    }
-  };
-
-  for (let g = 0; g <= maxGen; g++) {
-    packRow(g);
+  private addNode(people: string[], familyId?: string): PlanNode {
+    const [indiId, spouseId] = people;
+    const row = this.rows.get(indiId) ?? 0;
+    const node: PlanNode = {
+      nodeId: familyId ?? indiId,
+      rowId: String(row),
+      row,
+      generation: row,
+      isRoot: false,
+      indiId,
+      spouseId,
+      familyId,
+    };
+    this.nodes.set(node.nodeId, node);
+    people.forEach((id) => this.nodeOfPerson.set(id, node.nodeId));
+    return node;
   }
 
-  // 4. Two-pass barycentre sweep to group connected families horizontally.
-  const unitCenter = (u: LayoutUnit) => u.x + u.width / 2;
+  /** Returns the partner that a family can still draw next to `id`. */
+  private freePartner(id: string, fam: FamilyRecord): string | undefined {
+    return partnersOf(fam, this.people).find(
+      (other) =>
+        other !== id &&
+        !this.nodeOfPerson.has(other) &&
+        this.rows.get(other) === this.rows.get(id),
+    );
+  }
 
-  const sortRowByNeighbors = (g: number, direction: 'down' | 'up') => {
-    const units = unitsByGen.get(g);
-    if (!units || units.length <= 1) {
+  /** Adds a person, their partners, and the other partners of those. */
+  addBlock(id: string, component: number) {
+    if (this.nodeOfPerson.has(id)) {
       return;
     }
-    const weights = new Map<string, number>();
-    for (const u of units) {
-      const xs: number[] = [];
-      for (const m of u.members) {
-        const rels =
-          direction === 'down' ? parentsOf.get(m) || [] : childrenOf.get(m) || [];
-        for (const r of rels) {
-          const ru = unitOfPerson.get(r);
-          if (ru && ru.gen !== g) {
-            xs.push(unitCenter(ru));
-          }
-        }
-      }
-      weights.set(
-        u.id,
-        xs.length > 0 ? xs.reduce((s, v) => s + v, 0) / xs.length : unitCenter(u),
-      );
+    const families = this.familiesOf.get(id) ?? [];
+    const fam = families.find((f) => this.freePartner(id, f));
+    const partner = fam && this.freePartner(id, fam);
+    const first = partner
+      ? this.addNode(
+          fam?.husb === partner ? [partner, id] : [id, partner],
+          fam?.id,
+        )
+      : this.addNode([id]);
+    const nodeIds = [first.nodeId];
+    if (partner) {
+      this.addOtherPartners(first.indiId, nodeIds, 'left');
+      this.addOtherPartners(first.spouseId, nodeIds, 'right');
     }
-    units.sort((a, b) => {
-      if (a.componentIndex !== b.componentIndex) {
-        return a.componentIndex - b.componentIndex;
+    this.blocks.push({row: first.row, component, nodeIds});
+  }
+
+  private addOtherPartners(
+    id: string | undefined,
+    nodeIds: string[],
+    side: 'left' | 'right',
+  ) {
+    if (!id) {
+      return;
+    }
+    for (const fam of this.familiesOf.get(id) ?? []) {
+      const partner = this.freePartner(id, fam);
+      if (partner) {
+        const {nodeId} = this.addNode([partner], fam.id);
+        if (side === 'left') {
+          nodeIds.unshift(nodeId);
+        } else {
+          nodeIds.push(nodeId);
+        }
+        this.addOtherPartners(partner, nodeIds, side);
       }
-      return (weights.get(a.id) ?? 0) - (weights.get(b.id) ?? 0);
+    }
+  }
+
+  private slotOf(id: string): 'indiParents' | 'spouseParents' {
+    const node = this.nodes.get(this.nodeOfPerson.get(id) ?? '');
+    return node?.spouseId === id ? 'spouseParents' : 'indiParents';
+  }
+
+  /** Returns the node that the children of a family hang from. */
+  private familyNode(fam: FamilyRecord): string | undefined {
+    if (this.nodes.has(fam.id)) {
+      return fam.id;
+    }
+    const lowest = partnersOf(fam, this.people).sort(
+      (a, b) => (this.rows.get(b) ?? 0) - (this.rows.get(a) ?? 0),
+    )[0];
+    const node = this.nodes.get(this.nodeOfPerson.get(lowest) ?? '');
+    if (node && !node.familyId) {
+      node.familyId = fam.id;
+    }
+    return node?.nodeId;
+  }
+
+  private addMarriageLink(fam: FamilyRecord) {
+    const [a, b] = partnersOf(fam, this.people);
+    const from = this.nodeOfPerson.get(a);
+    const to = this.nodeOfPerson.get(b);
+    if (!from || !to || from === to) {
+      return;
+    }
+    this.links.push({
+      id: `marriage:${fam.id}`,
+      kind: 'additionalMarriage',
+      fromNodeId: from,
+      fromSlot: this.slotOf(a),
+      toNodeId: to,
+      toSlot: this.slotOf(b),
+      ...(this.areNeighbours(from, to) ? {} : {hopOffset: HOP_OFFSET}),
     });
-    packRow(g);
-  };
-
-  for (let pass = 0; pass < 3; pass++) {
-    for (let g = 1; g <= maxGen; g++) {
-      sortRowByNeighbors(g, 'down');
-    }
-    for (let g = maxGen - 1; g >= 0; g--) {
-      sortRowByNeighbors(g, 'up');
-    }
   }
 
-  // 5. Centre every row horizontally around the widest row.
-  let maxRowWidth = 0;
-  for (let g = 0; g <= maxGen; g++) {
-    const units = unitsByGen.get(g) || [];
-    if (units.length === 0) {
-      continue;
-    }
-    const last = units[units.length - 1];
-    maxRowWidth = Math.max(maxRowWidth, last.x + last.width + PAD_X);
-  }
-  for (let g = 0; g <= maxGen; g++) {
-    const units = unitsByGen.get(g) || [];
-    if (units.length === 0) {
-      continue;
-    }
-    const last = units[units.length - 1];
-    const rowSpan = last.x + last.width - PAD_X;
-    const targetSpan = maxRowWidth - PAD_X * 2;
-    const shift = Math.max(0, (targetSpan - rowSpan) / 2);
-    for (const u of units) {
-      u.x += shift;
-    }
+  private areNeighbours(a: string, b: string): boolean {
+    return this.blocks.some(({nodeIds}) => {
+      const index = nodeIds.indexOf(a);
+      return index >= 0 && Math.abs(nodeIds.indexOf(b) - index) === 1;
+    });
   }
 
-  // 6. Emit final nodes and generation bands.
-  const nodeMap = new Map<string, FullGraphNode>();
-  const nodes: FullGraphNode[] = [];
-  const bands: GenerationBand[] = [];
-
-  for (let g = 0; g <= maxGen; g++) {
-    const units = unitsByGen.get(g) || [];
-    const y = PAD_TOP + g * (CARD_H + ROW_GAP);
-    const years: number[] = [];
-    let count = 0;
-    for (const u of units) {
-      u.members.forEach((id, idx) => {
-        const rec = indiMap.get(id) as PersonRecord;
-        const {name, firstLine, secondLine} = splitName(rec);
-        const by = getYear(rec, 'birth');
-        if (by !== undefined) {
-          years.push(by);
-        }
-        const node: FullGraphNode = {
-          id,
-          name,
-          firstLine,
-          secondLine,
-          years: formatYears(rec),
-          sex: rec.sex,
-          gen: g,
-          componentIndex: u.componentIndex,
-          x: u.x + idx * (CARD_W + SPOUSE_GAP),
-          y,
-          width: CARD_W,
-          height: CARD_H,
-          birthYear: by,
-        };
-        nodeMap.set(id, node);
-        nodes.push(node);
-        count++;
-      });
-    }
-    if (count > 0) {
-      bands.push({
-        gen: g,
-        y,
-        height: CARD_H,
-        count,
-        minYear: years.length > 0 ? Math.min(...years) : undefined,
-        maxYear: years.length > 0 ? Math.max(...years) : undefined,
-      });
-    }
-  }
-
-  // 7. Emit spouse bars, parent-child links, and extra-marriage bridges.
-  const edges: FullGraphEdge[] = [];
-  const emittedPairs = new Set<string>();
-
-  for (const f of data.fams) {
-    const husb = f.husb ? nodeMap.get(f.husb) : undefined;
-    const wife = f.wife ? nodeMap.get(f.wife) : undefined;
-    let originX: number | undefined;
-    let originY: number | undefined;
-
-    if (husb && wife) {
-      const pk = pairKey(husb.id, wife.id);
-      if (pairedMarriages.has(pk) && Math.abs(husb.y - wife.y) < 1) {
-        const left = husb.x < wife.x ? husb : wife;
-        const right = husb.x < wife.x ? wife : husb;
-        const my = left.y + CARD_H / 2;
-        edges.push({
-          key: `m_${pk}`,
-          kind: 'marriage',
-          fromId: left.id,
-          toId: right.id,
-          path: `M ${left.x + CARD_W} ${my} L ${right.x} ${my}`,
-        });
-        originX = (left.x + CARD_W + right.x) / 2;
-        originY = my;
-      } else {
-        const x1 = husb.x + CARD_W / 2;
-        const y1 = husb.y + CARD_H / 2;
-        const x2 = wife.x + CARD_W / 2;
-        const y2 = wife.y + CARD_H / 2;
-        const arcY = Math.min(y1, y2) - CARD_H * 0.72;
-        edges.push({
-          key: `xm_${pk}`,
-          kind: 'extraMarriage',
-          fromId: husb.id,
-          toId: wife.id,
-          path: `M ${x1} ${Math.min(husb.y, wife.y)} Q ${(x1 + x2) / 2} ${arcY} ${x2} ${Math.min(husb.y, wife.y)}`,
-        });
-        originX = (x1 + x2) / 2;
-        originY = Math.min(husb.y, wife.y) + CARD_H / 2;
-      }
-      emittedPairs.add(pk);
-    } else if (husb || wife) {
-      const single = (husb || wife) as FullGraphNode;
-      originX = single.x + CARD_W / 2;
-      originY = single.y + CARD_H;
-    }
-
-    if (originX === undefined || originY === undefined) {
-      continue;
-    }
-
-    for (const cid of f.children || []) {
-      const child = nodeMap.get(cid);
-      if (!child) {
+  addLinks() {
+    for (const fam of this.data.fams) {
+      const from = this.familyNode(fam);
+      if (!from) {
         continue;
       }
-      const startX =
-        husb && wife && !pairedMarriages.has(pairKey(husb.id, wife.id))
-          ? ((husb.gen < child.gen ? husb : wife).x + CARD_W / 2)
-          : originX;
-      const startY =
-        husb && wife && !pairedMarriages.has(pairKey(husb.id, wife.id))
-          ? ((husb.gen < child.gen ? husb : wife).y + CARD_H)
-          : originY;
-      const endX = child.x + CARD_W / 2;
-      const endY = child.y;
-      const midY = startY + (endY - startY) * 0.56;
-      edges.push({
-        key: `pc_${f.id}_${cid}`,
-        kind: 'parentChild',
-        fromId: husb?.id || wife?.id || '',
-        toId: cid,
-        path: `M ${startX} ${startY} V ${midY} H ${endX} V ${endY}`,
-      });
+      this.addMarriageLink(fam);
+      for (const child of childrenOf(fam, this.people)) {
+        this.links.push({
+          id: `child:${fam.id}>${child}`,
+          kind: 'parentChild',
+          fromNodeId: from,
+          fromSlot: 'children',
+          toNodeId: this.nodeOfPerson.get(child) as string,
+          toSlot: this.slotOf(child),
+          childIndiId: child,
+        });
+      }
     }
   }
+}
 
-  // Silence unused famMap warning for potential future expansion.
-  void famMap;
-  void emittedPairs;
-
-  const totalHeight = PAD_TOP + (maxGen + 1) * (CARD_H + ROW_GAP) - ROW_GAP + PAD_BOTTOM;
-
+/** Decides the row, the couple and the links of every person in the data. */
+export function planFullGraph(data: ModelData): FullGraphPlan {
+  const relations = buildRelations(data);
+  const components = findComponents(relations);
+  const rows = computeRows(components, relations);
+  const builder = new PlanBuilder(data, relations.people, rows);
+  components.forEach((component, index) =>
+    component.forEach((id) => builder.addBlock(id, index)),
+  );
+  builder.addLinks();
   return {
-    nodes,
-    edges,
-    bands,
-    width: Math.max(800, maxRowWidth),
-    height: Math.max(400, totalHeight),
-    componentSizes: components.map((c) => c.length),
-    adjacency,
+    nodes: builder.nodes,
+    blocks: builder.blocks,
+    links: builder.links,
+    nodeOfPerson: builder.nodeOfPerson,
+    components,
+    rowCount: [...rows.values()].reduce((a, b) => Math.max(a, b + 1), 0),
   };
+}
+
+function toLayoutNode(
+  node: PlanNode,
+  measured: MeasuredNode,
+  x: number,
+  y: number,
+): LayoutNode {
+  const {extents} = measured;
+  const point = ({along, across}: {along: number; across: number}) => ({
+    x: across,
+    y: along,
+  });
+  const anchors = {
+    indiParents: point(measured.anchors.indiParents),
+    spouseParents: point(measured.anchors.spouseParents),
+    children: point(measured.anchors.children),
+  };
+  return {
+    id: node.nodeId,
+    generation: node.generation,
+    isRoot: node.isRoot,
+    indiId: node.indiId,
+    spouseId: node.spouseId,
+    familyId: node.familyId,
+    x,
+    y,
+    bounds: {
+      x: -extents.acrossBefore,
+      y: -extents.alongBefore,
+      width: extents.acrossBefore + extents.acrossAfter,
+      height: extents.alongBefore + extents.alongAfter,
+    },
+    extents,
+    anchors,
+    expanderAnchors: anchors,
+    expanders: {},
+    regions: measured.regions,
+  };
+}
+
+interface Lanes {
+  /** The lane of each family node that has children, counted from the top. */
+  laneOf: Map<string, number>;
+  countOfRow: Map<number, number>;
+}
+
+/** Gives families of one row whose link lines overlap a height of their own. */
+function assignLanes(
+  plan: FullGraphPlan,
+  measured: Map<string, MeasuredNode>,
+  x: Map<string, number>,
+): Lanes {
+  const spans = new Map<string, [number, number]>();
+  for (const link of plan.links) {
+    if (link.kind === 'parentChild') {
+      const [from, to] = [
+        [link.fromNodeId, link.fromSlot] as const,
+        [link.toNodeId, link.toSlot] as const,
+      ].map(
+        ([id, slot]) =>
+          (x.get(id) ?? 0) + (measured.get(id)?.anchors[slot].across ?? 0),
+      );
+      const [low, high] = spans.get(link.fromNodeId) ?? [from, from];
+      spans.set(link.fromNodeId, [Math.min(low, to), Math.max(high, to)]);
+    }
+  }
+  const laneEnds = new Map<number, number[]>();
+  const laneOf = new Map<string, number>();
+  const sorted = [...spans].sort((a, b) => a[1][0] - b[1][0]);
+  for (const [id, [low, high]] of sorted) {
+    const row = plan.nodes.get(id)?.row ?? 0;
+    const ends = laneEnds.get(row) ?? [];
+    laneEnds.set(row, ends);
+    const free = ends.findIndex((end) => end + LANE_SPACING < low);
+    const lane = free >= 0 ? free : ends.length;
+    ends[lane] = high;
+    laneOf.set(id, lane);
+  }
+  return {
+    laneOf,
+    countOfRow: new Map([...laneEnds].map(([row, e]) => [row, e.length])),
+  };
+}
+
+/** Returns the height of the seam, and of the lower edge, of every row. */
+function placeRows(
+  plan: FullGraphPlan,
+  measured: Map<string, MeasuredNode>,
+  lanes: Lanes,
+  spacing: FullGraphSpacing,
+) {
+  const above = new Array<number>(plan.rowCount).fill(0);
+  const below = new Array<number>(plan.rowCount).fill(0);
+  for (const {nodeId, row} of plan.nodes.values()) {
+    const extents = measured.get(nodeId)?.extents;
+    above[row] = Math.max(above[row], extents?.alongBefore ?? 0);
+    below[row] = Math.max(below[row], extents?.alongAfter ?? 0);
+  }
+  const seams: number[] = [];
+  const edges: number[] = [];
+  const gaps: number[] = [];
+  let top = spacing.margin;
+  for (let row = 0; row < plan.rowCount; row++) {
+    seams.push(top + above[row]);
+    edges.push(seams[row] + below[row]);
+    const laneCount = lanes.countOfRow.get(row) ?? 0;
+    gaps.push(
+      Math.max(spacing.generationSpacing, (laneCount + 1) * LANE_SPACING),
+    );
+    top = edges[row] + gaps[row];
+  }
+  const height = (edges[edges.length - 1] ?? 0) + spacing.margin;
+  return {seams, edges, gaps, height};
+}
+
+/** Gives every node of the plan its place, from the sizes Topola measured. */
+export function placeFullGraph(
+  plan: FullGraphPlan,
+  measured: Map<string, MeasuredNode>,
+  spacing: FullGraphSpacing,
+): PlacedFullGraph {
+  const {x, width} = orderAndPlaceBlocks(plan, measured, spacing);
+  const lanes = assignLanes(plan, measured, x);
+  const rows = placeRows(plan, measured, lanes, spacing);
+  const nodes: LayoutNode[] = [];
+  for (const node of plan.nodes.values()) {
+    const size = measured.get(node.nodeId);
+    if (size) {
+      const nodeX = x.get(node.nodeId) ?? 0;
+      nodes.push(toLayoutNode(node, size, nodeX, rows.seams[node.row]));
+    }
+  }
+  const laneY = new Map<string, number>();
+  for (const {id, kind, fromNodeId} of plan.links) {
+    const row = plan.nodes.get(fromNodeId)?.row ?? 0;
+    if (kind === 'parentChild') {
+      const share =
+        ((lanes.laneOf.get(fromNodeId) ?? 0) + 1) /
+        ((lanes.countOfRow.get(row) ?? 1) + 1);
+      laneY.set(id, rows.edges[row] + rows.gaps[row] * share);
+    }
+  }
+  return {size: [width, rows.height], nodes, laneY};
 }
