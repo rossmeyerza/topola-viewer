@@ -44,6 +44,8 @@ export interface ChartProps {
   generationsDown?: number;
   /** Incremented to expand all the branches collapsed with [-] buttons. */
   expandAllRequest?: number;
+  /** Current resolved color scheme for SVG palette adaptation. */
+  colorScheme?: 'light' | 'dark';
   /** Called once after the initial layout and SVG render completes. */
   onFirstRender?: () => void;
 }

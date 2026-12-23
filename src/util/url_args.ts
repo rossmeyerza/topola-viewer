@@ -6,8 +6,14 @@ import {EmbeddedSourceSpec} from '../datasource/embedded';
 import {GoogleDriveSourceSpec} from '../datasource/google_drive';
 import {UploadSourceSpec, UrlSourceSpec} from '../datasource/load_data';
 import {WikiTreeSourceSpec} from '../datasource/wikitree';
-import {argsToConfig, Config} from '../sidepanel/config/config';
+import {argsToConfig, Config, GenerationLimit} from '../sidepanel/config/config';
 import {IndiInfo} from './gedcom_util';
+import {
+  getLocalDefaultGenUp,
+  getLocalDefaultIndi,
+  isLocalTreeAvailable,
+  LOCAL_GEDCOM_URL,
+} from './local_tree';
 
 export type DataSourceSpec =
   | UrlSourceSpec
@@ -160,13 +166,27 @@ export function getArguments(
     };
   } else if (embedded) {
     sourceSpec = {source: DataSourceEnum.EMBEDDED};
+  } else if (isLocalTreeAvailable()) {
+    sourceSpec = {
+      source: DataSourceEnum.GEDCOM_URL,
+      url: LOCAL_GEDCOM_URL,
+      handleCors: false,
+    };
   }
 
   const indi = getParam('indi');
   const parsedGen = Number(getParam('gen'));
+  const defaultLocalIndi =
+    !indi &&
+    sourceSpec?.source === DataSourceEnum.GEDCOM_URL &&
+    sourceSpec.url === LOCAL_GEDCOM_URL
+      ? getLocalDefaultIndi()
+      : undefined;
   const selection = indi
     ? {id: indi, generation: !isNaN(parsedGen) ? parsedGen : 0}
-    : undefined;
+    : defaultLocalIndi
+      ? {id: defaultLocalIndi, generation: 0}
+      : undefined;
 
   const detail = getParam('detail');
 
@@ -190,6 +210,16 @@ export function getArguments(
     return getParam('sidePanel') !== 'false';
   }
 
+  const config = argsToConfig(search);
+  const defaultLocalGenUp =
+    !getParam('gu') && isLocalTreeAvailable()
+      ? getLocalDefaultGenUp()
+      : undefined;
+  if (defaultLocalGenUp !== undefined) {
+    config.generationsUp = GenerationLimit.LIMITED;
+    config.generationsUpCount = defaultLocalGenUp;
+  }
+
   return {
     sourceSpec,
     selection,
@@ -201,7 +231,7 @@ export function getArguments(
     standalone: getParam('standalone') !== 'false' && !embedded && !staticUrl,
     showWikiTreeMenus: getParam('showWikiTreeMenus') !== 'false', // True by default.
     freezeAnimation: getParam('freeze') === 'true', // False by default
-    config: argsToConfig(search),
+    config,
   };
 }
 

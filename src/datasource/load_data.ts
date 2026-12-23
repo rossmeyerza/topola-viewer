@@ -171,13 +171,16 @@ export async function loadFromUrl(
   handleCors: boolean,
   onProgress?: (status: string) => void,
 ): Promise<TopolaData> {
-  try {
-    const cachedData = sessionStorage.getItem(url);
-    if (cachedData) {
-      return JSON.parse(cachedData);
+  const isLocalStream = url.startsWith('/__local__/');
+  if (!isLocalStream) {
+    try {
+      const cachedData = sessionStorage.getItem(url);
+      if (cachedData) {
+        return JSON.parse(cachedData);
+      }
+    } catch (e) {
+      console.warn('Failed to load data from session storage: ' + e);
     }
-  } catch (e) {
-    console.warn('Failed to load data from session storage: ' + e);
   }
 
   const driveUrlMatch1 = url.match(
@@ -195,12 +198,21 @@ export async function loadFromUrl(
 
   const urlToFetch = handleCors ? 'https://topolaproxy.bieda.it/' + url : url;
 
-  const response = await window.fetch(urlToFetch);
+  const response = await window.fetch(
+    urlToFetch,
+    isLocalStream ? {cache: 'no-store'} : undefined,
+  );
   if (response.status !== 200) {
     throw new Error(response.statusText);
   }
 
-  return loadAndPrepareFile(await response.blob(), url, onProgress);
+  const {gedcom, images} = await loadFile(await response.blob());
+  try {
+    return await prepareData(gedcom, url, images, onProgress, !isLocalStream);
+  } catch (error) {
+    revokeObjectUrls(images);
+    throw error;
+  }
 }
 
 /** Loads GEDCOM data from the cache or the in-memory store by its hash. */

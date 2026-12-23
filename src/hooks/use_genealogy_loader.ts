@@ -29,6 +29,7 @@ import {AppState} from '../pages/view_page';
 import {getI18nMessage} from '../util/error_i18n';
 import {IndiInfo, TopolaData} from '../util/gedcom_util';
 import {buildSearchWithPreservedLang} from '../util/locale';
+import {LOCAL_GEDCOM_URL} from '../util/local_tree';
 import {DataSourceSpec, getArguments} from '../util/url_args';
 
 /**
@@ -332,6 +333,35 @@ export function useGenealogyLoader(options: {
     triggerWikiTreeLoadMore,
   ]);
 
+  const reloadLocalTree = useCallback(() => {
+    const spec: UrlSourceSpec = {
+      source: DataSourceEnum.GEDCOM_URL,
+      url: LOCAL_GEDCOM_URL,
+      handleCors: false,
+    };
+    void triggerNewLoad(spec, loadedSelectionRef.current ?? urlSelection);
+  }, [triggerNewLoad, urlSelection]);
+
+  // Automatically reload the local GEDCOM when Vite detects changes on disk.
+  useEffect(() => {
+    const hot = import.meta.hot;
+    if (!hot) {
+      return;
+    }
+    const handler = () => {
+      if (
+        sourceSpec?.source === DataSourceEnum.GEDCOM_URL &&
+        sourceSpec.url === LOCAL_GEDCOM_URL
+      ) {
+        reloadLocalTree();
+      }
+    };
+    hot.on('local-gedcom:changed', handler);
+    return () => {
+      hot.off('local-gedcom:changed', handler);
+    };
+  }, [sourceSpec, reloadLocalTree]);
+
   // Clean up object URLs created for uploaded images/files when the dataset
   // changes or the app unmounts to prevent memory leaks.
   useEffect(() => {
@@ -361,5 +391,6 @@ export function useGenealogyLoader(options: {
     clearData,
     setLoadingStatus,
     displayErrorPopup,
+    reloadLocalTree,
   };
 }

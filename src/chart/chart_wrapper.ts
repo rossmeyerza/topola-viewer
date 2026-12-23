@@ -34,10 +34,13 @@ import {
   createFancyConfig,
   DEFAULT_FANCY_THEME,
   FancyTheme,
-  generationScheme,
   quayScheme,
-  sexScheme,
 } from 'topola/presets';
+import {
+  archivalChartCss,
+  archivalGenerationScheme,
+  archivalSexScheme,
+} from './archival_schemes';
 import {TextBoxTheme} from 'topola/toolkit';
 import {PRIVATE_ID_PREFIX} from '../datasource/wikitree_api';
 import {
@@ -224,15 +227,16 @@ function calculateScaleExtent(
 function buildSchemes(
   colors: ChartColors | undefined,
   graph: ModelGraph,
+  isDark: boolean,
 ): StyleScheme[] {
   switch (colors) {
     case ChartColors.NO_COLOR:
       return [quayScheme(graph)];
     case ChartColors.COLOR_BY_SEX:
-      return [sexScheme(graph), quayScheme(graph)];
+      return [archivalSexScheme(isDark, graph), quayScheme(graph)];
     case ChartColors.COLOR_BY_GENERATION:
     default:
-      return [generationScheme(), quayScheme(graph)];
+      return [archivalGenerationScheme(isDark), quayScheme(graph)];
   }
 }
 
@@ -299,6 +303,25 @@ export class ChartWrapper {
       unknown
     >;
     this.zoomBehavior?.scaleBy(parent, factor);
+  }
+
+  resetView() {
+    this.recenterOnFontLoad = false;
+    const layout = this.lastLayout;
+    const parent = select('#svgContainer').node() as Element | null;
+    if (!layout || !parent) {
+      return;
+    }
+    if (this.zoomBehavior) {
+      const sel = select(parent) as Selection<
+        Element,
+        unknown,
+        BaseType,
+        unknown
+      >;
+      sel.call(this.zoomBehavior.scaleTo, 1);
+    }
+    this.syncViewport(layout, {animate: true, resetPosition: true});
   }
 
   dispose() {
@@ -403,8 +426,9 @@ export class ChartWrapper {
     const fontFamily = getFontFamilyStack(
       props.fontFamily ?? DEFAULT_FONT_FAMILY,
     );
+    const isDark = props.colorScheme === 'dark';
     const colorTarget = props.colorTarget ?? 'background';
-    const schemes = buildSchemes(props.colors, graph);
+    const schemes = buildSchemes(props.colors, graph, isDark);
 
     if (props.chartType === ChartType.Fancy) {
       const fancy = createFancyConfig({
@@ -418,6 +442,8 @@ export class ChartWrapper {
           ...DEFAULT_FANCY_THEME,
           fontFamily,
           colorTarget,
+          textColor: isDark ? '#f2ebe1' : '#241e18',
+          linkColor: isDark ? '#6c5f4e' : '#b7a68d',
         },
         onPersonClick: this.handlePersonClick,
         onLayout: this.handleLayout,
@@ -474,10 +500,22 @@ export class ChartWrapper {
       updateSvgSize: false,
       nodePlugin,
       schemes,
+      overrideCss: archivalChartCss(isDark),
       theme: {
         fontFamily,
         colorTarget,
-        generationSpacing: 34,
+        boxFill: isDark ? '#241f1a' : '#fffdf9',
+        boxStroke: isDark ? '#584c3d' : '#cbbca4',
+        boxStrokeWidth: 1.4,
+        underlayFill: isDark ? '#141210' : '#f4efe4',
+        textColor: isDark ? '#f2ebe1' : '#241e18',
+        cornerRadius: 10,
+        padding: {top: 10, right: 14, bottom: 10, left: 14},
+        siblingSpacing: 18,
+        generationSpacing: 46,
+        margin: 56,
+        linkColor: isDark ? '#6e604f' : '#a9977d',
+        linkStrokeWidth: 1.6,
       },
       onPersonClick: this.handlePersonClick,
       onExpanderClick: this.handleExpanderClick,

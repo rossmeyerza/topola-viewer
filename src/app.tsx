@@ -12,9 +12,11 @@ import {
 import {IntroPage} from './pages/intro_page';
 import {ViewPage} from './pages/view_page';
 import {buildSearchWithPreservedLang} from './util/locale';
+import {isLocalTreeAvailable} from './util/local_tree';
 import {getStaticUrl} from './util/url_args';
 
 const staticUrl = getStaticUrl();
+const autoLoadLocal = isLocalTreeAvailable();
 
 /**
  * Root App component that orchestrates top-level routing, Google Drive "Open with"
@@ -111,7 +113,7 @@ export function App() {
     );
   }
 
-  return staticUrl ? (
+  return staticUrl || autoLoadLocal ? (
     <Routes>
       <Route
         path="*"

@@ -21,15 +21,15 @@ export function Sources({sources}: Props) {
           key={index}
           icon={
             <IconPointFilled
-              size={12}
-              style={{color: 'rgba(0, 0, 0, 0.87)', verticalAlign: 'middle'}}
+              size={10}
+              style={{color: 'var(--accent)', verticalAlign: 'middle'}}
             />
           }
         >
           <Text
             size="sm"
             fw={700}
-            style={{color: 'rgba(0, 0, 0, 0.87)', lineHeight: 1.2857}}
+            style={{color: 'var(--ink-primary)', lineHeight: 1.3}}
           >
             <LinkifyNewTab>
               {[source.author, source.title, source.publicationInfo]
@@ -39,7 +39,7 @@ export function Sources({sources}: Props) {
           </Text>
           <Text
             size="sm"
-            style={{color: 'rgba(0, 0, 0, 0.7)', lineHeight: 1.35}}
+            style={{color: 'var(--ink-secondary)', lineHeight: 1.35}}
           >
             <LinkifyNewTab>{source.page}</LinkifyNewTab>
             {source.date && ` [${formatDateOrRange(source.date, intl)}]`}

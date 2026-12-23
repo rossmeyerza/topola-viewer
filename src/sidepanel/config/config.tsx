@@ -1,8 +1,9 @@
-import {Button, Radio, Stack, Text, Tooltip} from '@mantine/core';
+import {Button, Radio, SegmentedControl, Stack, Tooltip} from '@mantine/core';
 import {ParsedQuery} from 'query-string';
 import {ReactNode} from 'react';
 import {FormattedMessage} from 'react-intl';
 import type {ColorTarget} from 'topola/toolkit';
+import {ColorSchemePreference, useColorScheme} from '../../theme/color_scheme';
 import {GedcomData} from '../../util/gedcom_util';
 import {DEFAULT_PLACE_DISPLAY_COUNT, PlaceDisplay} from '../../util/place_util';
 import {SourceHead} from '../head/head';
@@ -45,7 +46,7 @@ export enum GenerationLimit {
 export const DEFAULT_GENERATION_LIMIT_COUNT = 3;
 const MAX_GENERATION_LIMIT_COUNT = 99;
 
-export const DEFAULT_FONT_FAMILY = 'Montserrat';
+export const DEFAULT_FONT_FAMILY = 'Lora';
 
 export const ALLOWED_FONTS = [
   'Montserrat',
@@ -156,7 +157,7 @@ export const DEFALUT_CONFIG: Config = {
   color: ChartColors.COLOR_BY_GENERATION,
   colorTarget: 'background',
   fontFamily: DEFAULT_FONT_FAMILY,
-  id: Ids.SHOW,
+  id: Ids.HIDE,
   sex: Sex.SHOW,
   place: PlaceDisplay.FULL,
   placeCount: DEFAULT_PLACE_DISPLAY_COUNT,
@@ -325,14 +326,15 @@ export function getGenerationsDown(config: Config): number | undefined {
 }
 
 const NUMBER_INPUT_STYLE = {
-  width: '6em',
-  marginLeft: '1.5em',
-  padding: '6px 10px',
-  fontSize: '11px',
+  width: '5.5em',
+  marginLeft: '1em',
+  padding: '4px 8px',
+  fontSize: '12px',
   lineHeight: 1.2,
-  color: 'rgba(0, 0, 0, 0.87)',
-  border: '1px solid rgba(34, 36, 38, 0.15)',
-  borderRadius: 4,
+  color: 'var(--ink-primary)',
+  backgroundColor: 'var(--surface)',
+  border: '1px solid var(--border)',
+  borderRadius: 6,
 } as const;
 
 /** Settings item with "all" / "limit to [N]" choices. */
@@ -343,10 +345,8 @@ function GenerationLimitItem(props: {
   onChange: (limit: GenerationLimit, count: number) => void;
 }) {
   return (
-    <div className="item" style={{padding: '0 15px 0 25px'}}>
-      <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
-        {props.title}
-      </Text>
+    <div className="config-card">
+      <div className="config-card-title">{props.title}</div>
       <Radio.Group
         value={props.limit === GenerationLimit.LIMITED ? 'limited' : 'all'}
         onChange={(val) =>
@@ -405,14 +405,38 @@ export function ConfigPanel(props: {
   /** Expands all the branches collapsed with the chart's [-] buttons. */
   onExpandAll?: () => void;
 }) {
+  const {preference, systemScheme, setPreference} = useColorScheme();
+  const systemLabel =
+    systemScheme === 'dark' ? 'System (Dark)' : 'System (Light)';
+
   return (
     <form className="details" onSubmit={(e) => e.preventDefault()}>
-      <Stack gap={14}>
+      <Stack gap={12}>
+        <div className="config-card">
+          <div className="config-card-title">Colour theme</div>
+          <SegmentedControl
+            fullWidth
+            size="xs"
+            value={preference}
+            onChange={(val) => {
+              if (val === 'system' || val === 'light' || val === 'dark') {
+                setPreference(val as ColorSchemePreference);
+              }
+            }}
+            data={[
+              {label: systemLabel, value: 'system'},
+              {label: 'Light', value: 'light'},
+              {label: 'Dark', value: 'dark'},
+            ]}
+          />
+        </div>
+
         {SourceHead(props.gedcom)}
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
-            <FormattedMessage id="config.colors" defaultMessage="Colors" />
-          </Text>
+
+        <div className="config-card">
+          <div className="config-card-title">
+            <FormattedMessage id="config.colors" defaultMessage="Colours" />
+          </div>
           <Radio.Group
             value={
               props.config.color === ChartColors.NO_COLOR
@@ -463,13 +487,13 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage
               id="config.colorTarget"
-              defaultMessage="Color style"
+              defaultMessage="Colour style"
             />
-          </Text>
+          </div>
           <Radio.Group
             value={props.config.colorTarget}
             onChange={(val) => {
@@ -510,23 +534,14 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.font" defaultMessage="Font" />
-          </Text>
+          </div>
           <select
             aria-label="Font"
             value={props.config.fontFamily}
-            style={{
-              width: '100%',
-              padding: '6px 10px',
-              fontSize: '13px',
-              lineHeight: 1.2,
-              color: 'rgba(0, 0, 0, 0.87)',
-              backgroundColor: '#fff',
-              border: '1px solid rgba(34, 36, 38, 0.15)',
-              borderRadius: 4,
-            }}
+            className="archival-select"
             onChange={(e) => {
               const next = e.target.value;
               if (isAllowedFont(next)) {
@@ -542,10 +557,10 @@ export function ConfigPanel(props: {
           </select>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.ids" defaultMessage="IDs" />
-          </Text>
+          </div>
           <Radio.Group
             value={props.config.id === Ids.HIDE ? 'hide' : 'show'}
             onChange={(val) =>
@@ -575,10 +590,10 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.sex" defaultMessage="Sex" />
-          </Text>
+          </div>
           <Radio.Group
             value={props.config.sex === Sex.HIDE ? 'hide' : 'show'}
             onChange={(val) =>
@@ -608,10 +623,10 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.places" defaultMessage="Places" />
-          </Text>
+          </div>
           <Radio.Group
             value={
               props.config.place === PlaceDisplay.HIDE
@@ -679,13 +694,13 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage
               id="config.occupations"
               defaultMessage="Occupations"
             />
-          </Text>
+          </div>
           <Radio.Group
             value={
               props.config.occupations === Occupations.SHOW ? 'show' : 'hide'
@@ -720,10 +735,10 @@ export function ConfigPanel(props: {
           </Radio.Group>
         </div>
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.titles" defaultMessage="Titles" />
-          </Text>
+          </div>
           <Radio.Group
             value={props.config.titles === Titles.SHOW ? 'show' : 'hide'}
             onChange={(val) =>
@@ -783,10 +798,10 @@ export function ConfigPanel(props: {
           }
         />
 
-        <div className="item" style={{padding: '0 15px 0 25px'}}>
-          <Text className="sub-header" size="xs" fw={700} tt="uppercase" mb={4}>
+        <div className="config-card">
+          <div className="config-card-title">
             <FormattedMessage id="config.branches" defaultMessage="Branches" />
-          </Text>
+          </div>
           <Tooltip
             position="bottom-start"
             multiline

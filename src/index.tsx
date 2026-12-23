@@ -2,10 +2,14 @@ import '@fontsource/lato/400-italic.css';
 import '@fontsource/lato/400.css';
 import '@fontsource/lato/700-italic.css';
 import '@fontsource/lato/700.css';
+import '@fontsource/lora/400-italic.css';
+import '@fontsource/lora/400.css';
+import '@fontsource/lora/600.css';
+import '@fontsource/lora/700.css';
 import '@fontsource/montserrat/400-italic.css';
 import '@fontsource/montserrat/400.css';
 import '@fontsource/montserrat/700.css';
-import {createTheme, MantineProvider} from '@mantine/core';
+import {createTheme, MantineColorsTuple, MantineProvider} from '@mantine/core';
 import '@mantine/core/styles.css';
 import 'canvas-toBlob';
 import {detect} from 'detect-browser';
@@ -15,15 +19,40 @@ import {IntlProvider} from 'react-intl';
 import {HashRouter as Router, useLocation} from 'react-router';
 import {App} from './app';
 import './index.css';
+import {ColorSchemeProvider, useColorScheme} from './theme/color_scheme';
+import {getLocalTreeTitle} from './util/local_tree';
 import {getMessagesForLanguage, resolveLanguage} from './util/locale';
 import {MediaContextProvider, mediaStyles} from './util/media';
 
+const archivalSage: MantineColorsTuple = [
+  '#f0f6f3',
+  '#dceae3',
+  '#b8d4c7',
+  '#90bca8',
+  '#6ea68e',
+  '#56947a',
+  '#2d5a4c',
+  '#254b3f',
+  '#1d3b32',
+  '#142923',
+];
+
 const theme = createTheme({
-  fontFamily: "Lato, 'Helvetica Neue', Arial, Helvetica, sans-serif",
+  primaryColor: 'archival',
+  colors: {
+    archival: archivalSage,
+  },
+  defaultRadius: 'md',
+  fontFamily: "'Lato', 'Helvetica Neue', Arial, sans-serif",
   headings: {
-    fontFamily: "Lato, 'Helvetica Neue', Arial, Helvetica, sans-serif",
+    fontFamily: "'Lora', Georgia, 'Times New Roman', serif",
   },
 });
+
+const customTitle = getLocalTreeTitle();
+if (customTitle && typeof document !== 'undefined') {
+  document.title = `${customTitle} Family Tree`;
+}
 
 function LocalizedApp() {
   const location = useLocation();
@@ -45,6 +74,17 @@ function LocalizedApp() {
   );
 }
 
+function ThemedRoot() {
+  const {resolved} = useColorScheme();
+  return (
+    <MantineProvider theme={theme} forceColorScheme={resolved}>
+      <Router>
+        <LocalizedApp />
+      </Router>
+    </MantineProvider>
+  );
+}
+
 const browser = detect();
 
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -62,11 +102,9 @@ if (browser && browser.name === 'ie') {
   root.render(
     <MediaContextProvider>
       <style>{mediaStyles}</style>
-      <MantineProvider theme={theme}>
-        <Router>
-          <LocalizedApp />
-        </Router>
-      </MantineProvider>
+      <ColorSchemeProvider>
+        <ThemedRoot />
+      </ColorSchemeProvider>
     </MediaContextProvider>,
   );
 }

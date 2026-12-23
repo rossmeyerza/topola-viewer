@@ -1,13 +1,22 @@
-import {Menu} from '@mantine/core';
+import {Menu, Tooltip} from '@mantine/core';
 import {
-  IconCaretDownFilled,
+  IconBook2,
+  IconBrandGithub,
+  IconChevronDown,
+  IconClock,
   IconDownload,
-  IconEye,
+  IconFileExport,
   IconFolderOpen,
   IconHourglass,
+  IconLayoutDistributeHorizontal,
   IconLogout,
   IconMenu2,
+  IconMoon,
+  IconPhoto,
   IconPrinter,
+  IconRefresh,
+  IconSitemap,
+  IconSun,
   IconTrain,
   IconUsers,
 } from '@tabler/icons-react';
@@ -15,8 +24,14 @@ import queryString from 'query-string';
 import {FormattedMessage} from 'react-intl';
 import {Link, useLocation, useNavigate} from 'react-router';
 import {ModelData} from 'topola/model';
+import {ChartType} from '../chart/chart_types';
 import {isGoogleDriveConfigured} from '../datasource/google_drive_service';
+import {useColorScheme} from '../theme/color_scheme';
 import {IndiInfo} from '../util/gedcom_util';
+import {
+  type ChronicleExportItem,
+  getLocalTreeTitle,
+} from '../util/local_tree';
 import {buildSearchWithPreservedLang} from '../util/locale';
 import {Media} from '../util/media';
 import {getUrlForArgs} from '../util/url_args';
@@ -28,6 +43,8 @@ import {UploadMenu} from './upload_menu';
 import {UrlMenu} from './url_menu';
 import {useSearch} from './use_search';
 import {WikiTreeLoginMenu, WikiTreeMenu} from './wikitree_menu';
+
+export type WorkspaceMode = 'tree' | 'chronicle' | 'timeline' | 'directory';
 
 enum ScreenSize {
   LARGE,
@@ -43,38 +60,77 @@ interface EventHandlers {
 }
 
 interface Props {
-  /** True if the application is currently showing a chart. */
   showingChart: boolean;
-  /** Data used for the search index. */
   data?: ModelData;
+  chartType?: ChartType;
+  workspaceMode?: WorkspaceMode;
+  onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
+  showChronicle?: boolean;
+  archivalExports?: ChronicleExportItem[];
+  personCount?: number;
+  isLocalTree?: boolean;
+  onReloadLocalTree?: () => void;
   standalone: boolean;
-  /** Whether to show the "All relatives" chart type in the menu. */
   allowAllRelativesChart?: boolean;
   allowPrintAndDownload?: boolean;
   eventHandlers?: EventHandlers;
-  /** Whether to show additional WikiTree menus. */
   showWikiTreeMenus?: boolean;
-  /** Whether the user has authorized Google Drive and has an active token. */
   hasGoogleToken?: boolean;
-  /** Callback to sign out of Google Drive. */
   onGoogleSignOut?: () => void;
-  /** Callback triggered when a new Google Drive token is acquired. */
   onGoogleTokenAcquired?: () => void;
+}
+
+function TreeEmblem() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="5" r="2.2" />
+      <circle cx="6" cy="18.5" r="2.2" />
+      <circle cx="18" cy="18.5" r="2.2" />
+      <path d="M12 7.2v4.8M12 12H6v4.3M12 12h6v4.3" />
+    </svg>
+  );
+}
+
+function getViewLabel(chartType?: ChartType): string {
+  switch (chartType) {
+    case ChartType.Relatives:
+      return 'All relatives';
+    case ChartType.Donatso:
+      return 'Family chart';
+    case ChartType.Fancy:
+      return 'Fancy tree';
+    case ChartType.Transit:
+      return 'Transit map';
+    case ChartType.Hourglass:
+    default:
+      return 'Hourglass';
+  }
 }
 
 export function TopBar(props: Props) {
   const navigate = useNavigate();
   const location = useLocation();
+  const {resolved, toggle} = useColorScheme();
 
-  // WikiTree menus only work when hosted on apps.wikitree.com because
-  // WikiTree's API requires same-origin access. The CORS proxy workaround is
-  // no longer functional.
   const showWikiTree = props.showWikiTreeMenus && isOnWikitreeDomain();
 
   const {searchResults, searchString, setSearchString, handleResultSelect} =
     useSearch({
       data: props.data,
-      onSelection: props.eventHandlers?.onSelection,
+      onSelection: (info) => {
+        props.onWorkspaceModeChange?.('tree');
+        props.eventHandlers?.onSelection(info);
+      },
     });
 
   const homeLink = {
@@ -82,11 +138,72 @@ export function TopBar(props: Props) {
     search: buildSearchWithPreservedLang(location.search),
   };
 
+  const brandTitle = getLocalTreeTitle() || 'Topola Genealogy';
+
   function changeView(view: string) {
+    props.onWorkspaceModeChange?.('tree');
     const search = queryString.parse(location.search);
     if (search.view !== view) {
       navigate(getUrlForArgs(location, {view}));
     }
+  }
+
+  const themeToggleLabel =
+    resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+
+  function themeToggleButton() {
+    return (
+      <Tooltip label={themeToggleLabel} position="bottom">
+        <button
+          type="button"
+          className="topbar-item topbar-item--icon topbar-item--subtle"
+          onClick={toggle}
+          aria-label={themeToggleLabel}
+        >
+          {resolved === 'dark' ? (
+            <IconSun size={16} stroke={1.9} />
+          ) : (
+            <IconMoon size={16} stroke={1.9} />
+          )}
+        </button>
+      </Tooltip>
+    );
+  }
+
+  function workspaceNav() {
+    if (!props.showingChart) {
+      return null;
+    }
+    const items: Array<{
+      id: WorkspaceMode;
+      label: string;
+      icon: React.ReactNode;
+    }> = [
+      {id: 'tree', label: 'Tree', icon: <IconSitemap size={14} />},
+      ...(props.showChronicle
+        ? [{id: 'chronicle' as const, label: 'Chronicle', icon: <IconBook2 size={14} />}]
+        : []),
+      {id: 'timeline', label: 'Timeline', icon: <IconClock size={14} />},
+      {id: 'directory', label: 'Directory', icon: <IconUsers size={14} />},
+    ];
+    return (
+      <nav className="workspace-nav" aria-label="Workspace views">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="workspace-nav-btn"
+            aria-current={
+              (props.workspaceMode ?? 'tree') === item.id ? 'page' : undefined
+            }
+            onClick={() => props.onWorkspaceModeChange?.(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+    );
   }
 
   function chartMenus(screenSize: ScreenSize) {
@@ -96,7 +213,7 @@ export function TopBar(props: Props) {
     const chartTypeItems = (
       <>
         <Menu.Item
-          leftSection={<IconHourglass size={18} />}
+          leftSection={<IconHourglass size={16} />}
           onClick={() => changeView('hourglass')}
         >
           <FormattedMessage
@@ -106,7 +223,7 @@ export function TopBar(props: Props) {
         </Menu.Item>
         {props.allowAllRelativesChart ? (
           <Menu.Item
-            leftSection={<IconUsers size={18} />}
+            leftSection={<IconUsers size={16} />}
             onClick={() => changeView('relatives')}
           >
             <FormattedMessage
@@ -116,7 +233,7 @@ export function TopBar(props: Props) {
           </Menu.Item>
         ) : null}
         <Menu.Item
-          leftSection={<IconUsers size={18} />}
+          leftSection={<IconSitemap size={16} />}
           onClick={() => changeView('donatso')}
         >
           <FormattedMessage
@@ -125,7 +242,7 @@ export function TopBar(props: Props) {
           />
         </Menu.Item>
         <Menu.Item
-          leftSection={<IconUsers size={18} />}
+          leftSection={<IconLayoutDistributeHorizontal size={16} />}
           onClick={() => changeView('fancy')}
         >
           <FormattedMessage
@@ -134,7 +251,7 @@ export function TopBar(props: Props) {
           />
         </Menu.Item>
         <Menu.Item
-          leftSection={<IconTrain size={18} />}
+          leftSection={<IconTrain size={16} />}
           onClick={() => changeView('transit')}
         >
           <FormattedMessage
@@ -144,140 +261,186 @@ export function TopBar(props: Props) {
         </Menu.Item>
       </>
     );
+
+    const archivalExportItems =
+      props.archivalExports && props.archivalExports.length > 0 ? (
+        <>
+          <Menu.Divider />
+          <Menu.Label>Archival editions</Menu.Label>
+          {props.archivalExports.map((exp) => (
+            <Menu.Item
+              key={exp.filename}
+              component="a"
+              href={`/__local__/exports/${encodeURIComponent(exp.filename)}`}
+              download={exp.filename}
+              leftSection={<IconDownload size={15} />}
+            >
+              <span>{exp.label}</span>
+            </Menu.Item>
+          ))}
+        </>
+      ) : null;
+
     switch (screenSize) {
       case ScreenSize.LARGE:
         return (
           <>
-            <button
-              className="topbar-item"
-              onClick={props.eventHandlers?.onPrint}
-              disabled={!props.allowPrintAndDownload}
-            >
-              <IconPrinter
-                size={18}
-                style={{marginRight: 6, verticalAlign: 'middle'}}
-              />
-              <FormattedMessage id="menu.print" defaultMessage="Print" />
-            </button>
+            {(props.workspaceMode ?? 'tree') === 'tree' && (
+              <Menu shadow="md" width={220} keepMounted position="bottom-end">
+                <Menu.Target>
+                  <button
+                    type="button"
+                    className="topbar-item topbar-item--subtle"
+                  >
+                    <IconHourglass size={15} stroke={1.9} />
+                    <span>{getViewLabel(props.chartType)}</span>
+                    <IconChevronDown size={13} />
+                  </button>
+                </Menu.Target>
+                <Menu.Dropdown>{chartTypeItems}</Menu.Dropdown>
+              </Menu>
+            )}
 
-            <Menu shadow="md" width={180} keepMounted>
+            <Menu shadow="md" width={260} keepMounted position="bottom-end">
               <Menu.Target>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  className="topbar-item"
-                  style={{
-                    opacity: props.allowPrintAndDownload ? 1 : 0.45,
-                    pointerEvents: props.allowPrintAndDownload
-                      ? 'auto'
-                      : 'none',
-                  }}
+                <button
+                  type="button"
+                  className="topbar-item topbar-item--subtle"
+                  disabled={!props.allowPrintAndDownload && !archivalExportItems}
                 >
-                  <IconDownload
-                    size={18}
-                    style={{marginRight: 6, verticalAlign: 'middle'}}
-                  />
-                  <FormattedMessage
-                    id="menu.download"
-                    defaultMessage="Download"
-                  />
-                  <IconCaretDownFilled size={12} style={{marginLeft: 10}} />
-                </div>
+                  <IconDownload size={15} stroke={1.9} />
+                  <span>Export</span>
+                  <IconChevronDown size={13} />
+                </button>
               </Menu.Target>
               <Menu.Dropdown>
-                <Menu.Item onClick={props.eventHandlers?.onDownloadPdf}>
+                <Menu.Label>Current chart</Menu.Label>
+                <Menu.Item
+                  leftSection={<IconFileExport size={15} />}
+                  onClick={props.eventHandlers?.onDownloadPdf}
+                  disabled={
+                    (props.workspaceMode ?? 'tree') !== 'tree' ||
+                    !props.allowPrintAndDownload
+                  }
+                >
                   <FormattedMessage
                     id="menu.pdf_file"
                     defaultMessage="PDF file"
                   />
                 </Menu.Item>
-                <Menu.Item onClick={props.eventHandlers?.onDownloadPng}>
-                  <FormattedMessage
-                    id="menu.png_file"
-                    defaultMessage="PNG file"
-                  />
-                </Menu.Item>
-                <Menu.Item onClick={props.eventHandlers?.onDownloadSvg}>
+                <Menu.Item
+                  leftSection={<IconFileExport size={15} />}
+                  onClick={props.eventHandlers?.onDownloadSvg}
+                  disabled={
+                    (props.workspaceMode ?? 'tree') !== 'tree' ||
+                    !props.allowPrintAndDownload
+                  }
+                >
                   <FormattedMessage
                     id="menu.svg_file"
                     defaultMessage="SVG file"
                   />
                 </Menu.Item>
+                <Menu.Item
+                  leftSection={<IconPhoto size={15} />}
+                  onClick={props.eventHandlers?.onDownloadPng}
+                  disabled={
+                    (props.workspaceMode ?? 'tree') !== 'tree' ||
+                    !props.allowPrintAndDownload
+                  }
+                >
+                  <FormattedMessage
+                    id="menu.png_file"
+                    defaultMessage="PNG file"
+                  />
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<IconPrinter size={15} />}
+                  onClick={props.eventHandlers?.onPrint}
+                  disabled={
+                    (props.workspaceMode ?? 'tree') !== 'tree' ||
+                    !props.allowPrintAndDownload
+                  }
+                >
+                  <FormattedMessage id="menu.print" defaultMessage="Print" />
+                </Menu.Item>
+                {archivalExportItems}
               </Menu.Dropdown>
             </Menu>
-
-            <Menu shadow="md" width={220} keepMounted>
-              <Menu.Target>
-                <div role="button" tabIndex={0} className="topbar-item">
-                  <IconEye
-                    size={18}
-                    style={{marginRight: 6, verticalAlign: 'middle'}}
-                  />
-                  <FormattedMessage id="menu.view" defaultMessage="View" />
-                  <IconCaretDownFilled size={12} style={{marginLeft: 10}} />
-                </div>
-              </Menu.Target>
-              <Menu.Dropdown>{chartTypeItems}</Menu.Dropdown>
-            </Menu>
-            <SearchBar
-              results={searchResults}
-              value={searchString}
-              onSearchChange={setSearchString}
-              onResultSelect={handleResultSelect}
-            />
           </>
         );
 
       case ScreenSize.SMALL:
         return (
           <>
+            <Menu.Label>Workspace</Menu.Label>
             <Menu.Item
-              leftSection={<IconPrinter size={18} />}
-              onClick={props.eventHandlers?.onPrint}
+              leftSection={<IconSitemap size={15} />}
+              onClick={() => props.onWorkspaceModeChange?.('tree')}
             >
-              <FormattedMessage id="menu.print" defaultMessage="Print" />
+              Tree
             </Menu.Item>
-
-            <Menu.Divider />
-
+            {props.showChronicle && (
+              <Menu.Item
+                leftSection={<IconBook2 size={15} />}
+                onClick={() => props.onWorkspaceModeChange?.('chronicle')}
+              >
+                Chronicle
+              </Menu.Item>
+            )}
             <Menu.Item
-              leftSection={<IconDownload size={18} />}
-              onClick={props.eventHandlers?.onDownloadPdf}
+              leftSection={<IconClock size={15} />}
+              onClick={() => props.onWorkspaceModeChange?.('timeline')}
             >
-              <FormattedMessage
-                id="menu.download_pdf"
-                defaultMessage="Download PDF"
-              />
-            </Menu.Item>
-            <Menu.Item
-              leftSection={<IconDownload size={18} />}
-              onClick={props.eventHandlers?.onDownloadPng}
-            >
-              <FormattedMessage
-                id="menu.download_png"
-                defaultMessage="Download PNG"
-              />
+              Timeline
             </Menu.Item>
             <Menu.Item
-              leftSection={<IconDownload size={18} />}
-              onClick={props.eventHandlers?.onDownloadSvg}
+              leftSection={<IconUsers size={15} />}
+              onClick={() => props.onWorkspaceModeChange?.('directory')}
             >
-              <FormattedMessage
-                id="menu.download_svg"
-                defaultMessage="Download SVG"
-              />
+              Directory
             </Menu.Item>
-
             <Menu.Divider />
             {chartTypeItems}
+            {archivalExportItems}
             <Menu.Divider />
           </>
         );
     }
   }
 
-  function title() {
-    return <span className="topbar-title">Topola Genealogy</span>;
+  function brandBlock() {
+    const content = (
+      <>
+        <span className="topbar-emblem">
+          <TreeEmblem />
+        </span>
+        <span className="topbar-title-wrap">
+          <span className="topbar-title">{brandTitle}</span>
+          {props.personCount ? (
+            <span className="topbar-meta">
+              {props.isLocalTree && (
+                <span
+                  className="topbar-live-dot"
+                  title="Live reload active for local GEDCOM"
+                />
+              )}
+              <span>
+                {props.personCount.toLocaleString()} people
+                {props.isLocalTree ? ' · Live' : ''}
+              </span>
+            </span>
+          ) : null}
+        </span>
+      </>
+    );
+    return props.standalone && !props.isLocalTree ? (
+      <Link to={homeLink} className="topbar-brand">
+        {content}
+      </Link>
+    ) : (
+      <div className="topbar-brand">{content}</div>
+    );
   }
 
   function googleDriveDisconnectMenu(screenSize: ScreenSize) {
@@ -292,10 +455,7 @@ export function TopBar(props: Props) {
           }
           onClick={props.onGoogleSignOut}
         >
-          <IconLogout
-            size={18}
-            style={{marginRight: 6, verticalAlign: 'middle'}}
-          />
+          <IconLogout size={16} style={{marginRight: 6}} />
           <FormattedMessage
             id="menu.google_sign_out"
             defaultMessage="Disconnect Google Drive"
@@ -309,6 +469,14 @@ export function TopBar(props: Props) {
   function fileMenuItems(menuType: MenuType) {
     return (
       <>
+        {props.onReloadLocalTree && (
+          <Menu.Item
+            leftSection={<IconRefresh size={16} />}
+            onClick={props.onReloadLocalTree}
+          >
+            Reload local GEDCOM
+          </Menu.Item>
+        )}
         <UploadMenu menuType={menuType} />
         <UrlMenu menuType={menuType} />
         {showWikiTree && <WikiTreeMenu menuType={menuType} />}
@@ -321,7 +489,6 @@ export function TopBar(props: Props) {
   }
 
   function fileMenus(screenSize: ScreenSize) {
-    // In standalone WikiTree mode, show only the "Select WikiTree ID" menu.
     if (!props.standalone && showWikiTree) {
       switch (screenSize) {
         case ScreenSize.LARGE:
@@ -336,31 +503,38 @@ export function TopBar(props: Props) {
       }
     }
 
-    // Don't show "open" menus in non-standalone mode.
     if (!props.standalone) {
       return null;
     }
 
     switch (screenSize) {
       case ScreenSize.LARGE:
-        // Show dropdown if chart is shown, otherwise show individual menu
-        // items.
-        return props.showingChart ? (
-          <Menu shadow="md" width={220} keepMounted>
+        return (
+          <Menu shadow="md" width={220} keepMounted position="bottom-end">
             <Menu.Target>
-              <div role="button" tabIndex={0} className="topbar-item">
-                <IconFolderOpen
-                  size={18}
-                  style={{marginRight: 6, verticalAlign: 'middle'}}
-                />
-                <FormattedMessage id="menu.open" defaultMessage="Open" />
-                <IconCaretDownFilled size={12} style={{marginLeft: 10}} />
-              </div>
+              <button
+                type="button"
+                className="topbar-item topbar-item--icon"
+                aria-label="File menu"
+                title="Open or reload file"
+              >
+                <IconFolderOpen size={16} stroke={1.9} />
+              </button>
             </Menu.Target>
-            <Menu.Dropdown>{fileMenuItems(MenuType.Dropdown)}</Menu.Dropdown>
+            <Menu.Dropdown>
+              {fileMenuItems(MenuType.Dropdown)}
+              <Menu.Divider />
+              <Menu.Item
+                component="a"
+                leftSection={<IconBrandGithub size={16} />}
+                href="https://github.com/rossmeyerza/topola-viewer"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub fork
+              </Menu.Item>
+            </Menu.Dropdown>
           </Menu>
-        ) : (
-          fileMenuItems(MenuType.Menu)
         );
 
       case ScreenSize.SMALL:
@@ -392,48 +566,44 @@ export function TopBar(props: Props) {
   function mobileMenus() {
     return (
       <>
-        <Menu shadow="md" width={240} keepMounted>
+        <Menu shadow="md" width={250} keepMounted position="bottom-start">
           <Menu.Target>
-            <div
-              role="button"
-              tabIndex={0}
-              className="topbar-item"
+            <button
+              type="button"
+              className="topbar-item topbar-item--icon topbar-item--subtle"
               aria-label="Menu"
             >
-              <IconMenu2 size={22} />
-            </div>
+              <IconMenu2 size={18} />
+            </button>
           </Menu.Target>
           <Menu.Dropdown>
             {fileMenus(ScreenSize.SMALL)}
             {chartMenus(ScreenSize.SMALL)}
             {googleDriveDisconnectMenu(ScreenSize.SMALL)}
             {wikiTreeLoginMenu(ScreenSize.SMALL)}
-
             <Menu.Item
               component="a"
-              href="https://github.com/PeWu/topola-viewer"
+              leftSection={<IconBrandGithub size={16} />}
+              href="https://github.com/rossmeyerza/topola-viewer"
               target="_blank"
               rel="noopener noreferrer"
             >
-              <FormattedMessage
-                id="menu.github"
-                defaultMessage="GitHub project"
-              />
+              GitHub fork
             </Menu.Item>
           </Menu.Dropdown>
         </Menu>
-        <div className="topbar--title">
-          {props.standalone ? <Link to={homeLink}>{title()}</Link> : title()}
+        <div className="topbar-search">
+          {props.showingChart && props.data && (
+            <SearchBar
+              results={searchResults}
+              value={searchString}
+              onSearchChange={setSearchString}
+              onResultSelect={handleResultSelect}
+              hideShortcutHint={true}
+            />
+          )}
         </div>
-        {props.showingChart && props.data && (
-          <SearchBar
-            results={searchResults}
-            value={searchString}
-            onSearchChange={setSearchString}
-            onResultSelect={handleResultSelect}
-            hideShortcutHint={true}
-          />
-        )}
+        {themeToggleButton()}
       </>
     );
   }
@@ -441,42 +611,37 @@ export function TopBar(props: Props) {
   function desktopMenus() {
     return (
       <>
-        {props.standalone ? (
-          <Link to={homeLink} style={{textDecoration: 'none'}}>
-            {title()}
-          </Link>
-        ) : null}
-        {fileMenus(ScreenSize.LARGE)}
-        {chartMenus(ScreenSize.LARGE)}
-        <div
-          style={{marginLeft: 'auto', display: 'flex', alignItems: 'center'}}
-        >
+        {brandBlock()}
+        {workspaceNav()}
+        <div className="topbar-search">
+          {props.showingChart && props.data && (
+            <SearchBar
+              results={searchResults}
+              value={searchString}
+              onSearchChange={setSearchString}
+              onResultSelect={handleResultSelect}
+            />
+          )}
+        </div>
+        <div className="topbar-actions">
+          {chartMenus(ScreenSize.LARGE)}
+          {fileMenus(ScreenSize.LARGE)}
           {googleDriveDisconnectMenu(ScreenSize.LARGE)}
           {wikiTreeLoginMenu(ScreenSize.LARGE)}
-          <a
-            className="topbar-item"
-            href="https://github.com/PeWu/topola-viewer"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <FormattedMessage
-              id="menu.github"
-              defaultMessage="GitHub project"
-            />
-          </a>
+          {themeToggleButton()}
         </div>
       </>
     );
   }
 
   return (
-    <div>
+    <header>
       <Media greaterThanOrEqual="large">
         <div className="topbar">{desktopMenus()}</div>
       </Media>
       <Media at="small">
         <div className="topbar">{mobileMenus()}</div>
       </Media>
-    </div>
+    </header>
   );
 }

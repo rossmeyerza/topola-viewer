@@ -1,4 +1,3 @@
-import {Text} from '@mantine/core';
 import flatMap from 'array.prototype.flatmap';
 import {GedcomEntry} from 'parse-gedcom';
 import {IntlShape, useIntl} from 'react-intl';
@@ -106,41 +105,6 @@ export const ALL_SUPPORTED_EVENT_TYPES = [
   ...AFTER_DEATH_EVENT_TAGS,
 ];
 
-function EventHeader(props: {event: EventData}) {
-  const intl = useIntl();
-  return (
-    <div className="item-header">
-      <Text
-        span
-        className="header"
-        fw={700}
-        style={{
-          fontSize: '15px',
-          lineHeight: 1.2857,
-          color: 'rgba(0, 0, 0, 0.87)',
-        }}
-      >
-        <TranslatedTag tag={getEventTitle(props.event)} />
-      </Text>
-      {props.event.date ? (
-        <Text
-          span
-          className="header sub"
-          fw={700}
-          style={{
-            fontSize: '12px',
-            lineHeight: 1.2,
-            color: 'rgba(0, 0, 0, 0.87)',
-            textAlign: 'right',
-          }}
-        >
-          {formatDateOrRange(props.event.date, intl)}
-        </Text>
-      ) : null}
-    </div>
-  );
-}
-
 function getEventTitle(event: EventData) {
   if (event.tag === 'EVEN' && event.type) {
     return event.type;
@@ -169,7 +133,6 @@ function getAge(
     return undefined;
   }
   const deathDate = resolveDate(eventEntry);
-
   const birthDate = gedcom.indis[indi].tree
     .filter((indiSubEntry) => BIRTH_EVENT_TAGS.includes(indiSubEntry.tag))
     .map((birthEvent) => resolveDate(birthEvent))
@@ -248,21 +211,15 @@ function eventNotes(entry: GedcomEntry, gedcom: GedcomData): string[][] {
     .filter((subEntry) => subEntry.tag === 'NOTE')
     .map((note) => dereference(note, gedcom, (gedcom) => gedcom.other));
 
-  //for generic 'EVEN' tag 'TYPE is mandatory and is part of the header, for other types it can be worth it to display it as a note
   const type =
     entry.tag !== 'EVEN'
       ? entry.tree.filter((subEntry) => subEntry.tag === 'TYPE')
       : [];
 
-  //entry.data contains event description, so it's also displayed in notes section
-  return (
-    [entry, ...type, ...externalNotes]
-      .filter((entry) => !!entry.data)
-      /* In Gedcom 'Y' only indicates event occurred, but it doesn't contain any valuable information
-      like place, date or description, so it should be omitted when fetching entry data. */
-      .filter((entry) => entry.data !== 'Y')
-      .map((note) => getData(note))
-  );
+  return [entry, ...type, ...externalNotes]
+    .filter((entry) => !!entry.data)
+    .filter((entry) => entry.data !== 'Y')
+    .map((note) => getData(note));
 }
 
 function toEvent(
@@ -297,7 +254,7 @@ function toIndiEvent(
       files: eventFiles(entry, gedcom, images),
       notes: eventNotes(entry, gedcom),
       sources: eventSources(entry, gedcom),
-      indi: indi,
+      indi,
     },
   ];
 }
@@ -323,41 +280,47 @@ function toFamilyEvents(
       files: eventFiles(familyEvent, gedcom, images),
       notes: eventNotes(familyEvent, gedcom),
       sources: eventSources(familyEvent, gedcom),
-      indi: indi,
+      indi,
     };
   });
 }
 
-function Event(props: {event: EventData}) {
+function EventItem(props: {event: EventData}) {
+  const intl = useIntl();
+  const isMarriage = FAMILY_EVENT_TAGS.includes(props.event.tag);
+  const isDeath =
+    DEATH_EVENT_TAGS.includes(props.event.tag) ||
+    AFTER_DEATH_EVENT_TAGS.includes(props.event.tag);
+  const dotClass = isMarriage
+    ? 'is-marriage'
+    : isDeath
+      ? 'is-death'
+      : '';
+
   return (
-    <div className="item">
-      <div className="content">
-        <EventHeader event={props.event} />
-        {!!props.event.age && (
-          <div
-            style={{
-              fontSize: '14px',
-              lineHeight: 1,
-              color: 'rgba(0, 0, 0, 0.6)',
-              margin: '0 0 7px 0',
-            }}
-          >
-            {props.event.age}
+    <div className="timeline-item">
+      <span className={`timeline-dot ${dotClass}`} aria-hidden="true" />
+      <div className="timeline-card">
+        <div className="item-header">
+          <span className="header">
+            <TranslatedTag tag={getEventTitle(props.event)} />
+          </span>
+          {props.event.date && (
+            <span className="header sub">
+              {formatDateOrRange(props.event.date, intl)}
+            </span>
+          )}
+        </div>
+        {props.event.personLink && (
+          <div style={{fontSize: 13, marginTop: 2}}>
+            <PersonLink person={props.event.personLink} />
           </div>
         )}
-        {!!props.event.personLink && (
-          <PersonLink person={props.event.personLink} />
+        {props.event.place && (
+          <div className="timeline-place">{props.event.place}</div>
         )}
-        {!!props.event.place && (
-          <div
-            style={{
-              fontSize: '14px',
-              lineHeight: 1.4285,
-              color: 'rgba(0, 0, 0, 0.87)',
-            }}
-          >
-            {props.event.place}
-          </div>
+        {props.event.age && (
+          <span className="timeline-age">{props.event.age}</span>
         )}
         <EventExtras
           images={props.event.images}
@@ -380,17 +343,20 @@ export function Events(props: Props) {
       .map((eventEntry) =>
         toEvent(eventEntry, props.gedcom, props.indi, intl, props.images),
       )
-      .flatMap((events) => events)
+      .flatMap((ev) => ev)
       .sort((event1, event2) => compareDates(event1.date, event2.date)),
   );
-  if (events.length) {
-    return (
-      <>
-        {events.map((event, index) => (
-          <Event event={event} key={index} />
-        ))}
-      </>
-    );
+  if (!events.length) {
+    return null;
   }
-  return null;
+  return (
+    <div className="details-section">
+      <div className="details-section-title">Life timeline</div>
+      <div className="timeline-list">
+        {events.map((event, index) => (
+          <EventItem event={event} key={index} />
+        ))}
+      </div>
+    </div>
+  );
 }

@@ -136,7 +136,7 @@ describe('url_args', () => {
         color: ChartColors.COLOR_BY_GENERATION,
         colorTarget: 'background',
         fontFamily: DEFAULT_FONT_FAMILY,
-        id: Ids.SHOW,
+        id: Ids.HIDE,
         sex: Sex.SHOW,
         place: PlaceDisplay.FULL,
         placeCount: 2,

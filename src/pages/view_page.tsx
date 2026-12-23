@@ -1,5 +1,5 @@
 import {Center, Loader} from '@mantine/core';
-import {useCallback, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useIntl} from 'react-intl';
 import {Chart} from '../chart/chart';
 import {
@@ -11,7 +11,6 @@ import {
 import {ChartType} from '../chart/chart_types';
 import {ErrorMessage, ErrorPopup} from '../components/error_display';
 import {ProgressPill} from '../components/progress_pill';
-import {V4Banner} from '../components/v4_banner';
 import {DataSourceEnum} from '../datasource/data_source';
 import {DonatsoChart} from '../donatso-chart';
 import {useGenealogyLoader} from '../hooks/use_genealogy_loader';
@@ -19,11 +18,23 @@ import {useGoogleDriveAuth} from '../hooks/use_google_drive_auth';
 import {useUrlState} from '../hooks/use_url_state';
 import {useWebMcpBridge} from '../hooks/use_webmcp_bridge';
 import {GoogleAuthModal} from '../menu/google_auth_modal';
-import {TopBar} from '../menu/top_bar';
+import {TopBar, type WorkspaceMode} from '../menu/top_bar';
 import {getGenerationsDown, getGenerationsUp} from '../sidepanel/config/config';
 import {SidePanel} from '../sidepanel/side-panel';
+import {useColorScheme} from '../theme/color_scheme';
 import {analyticsEvent} from '../util/analytics';
 import {IndiInfo} from '../util/gedcom_util';
+import {
+  getLocalBookmarks,
+  getLocalDefaultIndi,
+  isLocalChronicleAvailable,
+  LOCAL_CHRONICLE_URL,
+  LOCAL_GEDCOM_URL,
+  type LocalChronicleData,
+} from '../util/local_tree';
+import {ChronicleView} from '../views/chronicle_view';
+import {DirectoryView} from '../views/directory_view';
+import {TimelineView} from '../views/timeline_view';
 
 export enum AppState {
   INITIAL,
@@ -33,15 +44,47 @@ export enum AppState {
   LOADING_MORE,
 }
 
-/**
- * ViewPage is the page component that orchestrates the genealogy chart workspace.
- * It manages asynchronous data loading, configuration parameters derived from the URL,
- * chart rendering (both Topola 4 and Donatso), side panel settings, and Google Drive auth workflows.
- */
 export function ViewPage() {
-  // Incremented to expand all the branches collapsed in the chart.
   const [expandAllRequest, setExpandAllRequest] = useState(0);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('tree');
+  const [chronicle, setChronicle] = useState<LocalChronicleData | null>(null);
   const intl = useIntl();
+  const {resolved} = useColorScheme();
+  const showChronicle = isLocalChronicleAvailable();
+
+  useEffect(() => {
+    if (!showChronicle) {
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch(LOCAL_CHRONICLE_URL, {cache: 'no-store'});
+        if (!res.ok) {
+          return;
+        }
+        const json = (await res.json()) as LocalChronicleData;
+        if (!cancelled) {
+          setChronicle(json);
+        }
+      } catch {
+        // Ignore fetch errors for optional local chronicle bundle.
+      }
+    };
+    void load();
+    const hot = import.meta.hot;
+    if (!hot) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const onChanged = () => void load();
+    hot.on('local-chronicle:changed', onChanged);
+    return () => {
+      cancelled = true;
+      hot.off('local-chronicle:changed', onChanged);
+    };
+  }, [showChronicle]);
 
   const {
     chartType,
@@ -72,6 +115,7 @@ export function ViewPage() {
     clearData,
     setLoadingStatus,
     displayErrorPopup,
+    reloadLocalTree,
   } = useGenealogyLoader({
     intl,
     urlSelection,
@@ -96,6 +140,37 @@ export function ViewPage() {
   });
 
   useWebMcpBridge(data, detailIndi, onSelection);
+
+  const isLocalTree =
+    sourceSpec?.source === DataSourceEnum.GEDCOM_URL &&
+    sourceSpec.url === LOCAL_GEDCOM_URL;
+
+  const anchorIndiId = useMemo(() => {
+    if (!data) {
+      return undefined;
+    }
+    const localDefault = getLocalDefaultIndi();
+    if (localDefault && data.chartData.indis.some((i) => i.id === localDefault)) {
+      return localDefault;
+    }
+    return data.chartData.indis[0]?.id;
+  }, [data]);
+
+  const bookmarks = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+    const existing = new Set(data.chartData.indis.map((i) => i.id));
+    return getLocalBookmarks().filter((bm) => existing.has(bm.id));
+  }, [data]);
+
+  const handleOpenPersonInTree = useCallback(
+    (id: string) => {
+      setWorkspaceMode('tree');
+      onSelection({id, generation: 0});
+    },
+    [onSelection],
+  );
 
   function onPrint() {
     analyticsEvent('print');
@@ -173,6 +248,7 @@ export function ViewPage() {
         generationsUp={getGenerationsUp(config)}
         generationsDown={getGenerationsDown(config)}
         expandAllRequest={expandAllRequest}
+        colorScheme={resolved}
         onFirstRender={() => setLoadingStatus('')}
       />
     );
@@ -196,10 +272,37 @@ export function ViewPage() {
             {state === AppState.LOADING_MORE ? (
               <Loader size="sm" className="loading-more" />
             ) : null}
-            <div className="pushable">
+
+            {workspaceMode === 'chronicle' && (
+              <ChronicleView
+                chronicle={chronicle}
+                onOpenPerson={handleOpenPersonInTree}
+              />
+            )}
+
+            {workspaceMode === 'timeline' && (
+              <TimelineView
+                data={data.chartData}
+                onOpenPerson={handleOpenPersonInTree}
+              />
+            )}
+
+            {workspaceMode === 'directory' && (
+              <DirectoryView
+                data={data.chartData}
+                onOpenPerson={handleOpenPersonInTree}
+              />
+            )}
+
+            <div
+              className="pushable"
+              style={{display: workspaceMode === 'tree' ? undefined : 'none'}}
+            >
               <SidePanel
                 data={data}
                 selectedIndiId={detailIndi || selection.id}
+                anchorIndiId={anchorIndiId}
+                onSelectPerson={handleOpenPersonInTree}
                 config={config}
                 expanded={showSidePanel}
                 onToggle={onToggleSidePanel}
@@ -211,7 +314,27 @@ export function ViewPage() {
                     : undefined
                 }
               />
-              <div className="pusher">{renderChart(selection)}</div>
+              <div className="pusher">
+                {bookmarks.length > 0 && (
+                  <nav
+                    className="quick-jump-bar"
+                    aria-label="Quick jump to key people"
+                  >
+                    <span className="quick-jump-label">Jump to</span>
+                    {bookmarks.map((bm) => (
+                      <button
+                        key={bm.id}
+                        type="button"
+                        className={`quick-jump-pill${selection.id === bm.id ? ' is-active' : ''}`}
+                        onClick={() => onSelection({id: bm.id, generation: 0})}
+                      >
+                        {bm.label}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+                {renderChart(selection)}
+              </div>
             </div>
           </div>
         );
@@ -224,7 +347,7 @@ export function ViewPage() {
       case AppState.LOADING:
         return (
           <Center style={{height: '100%'}}>
-            <Loader size="xl" />
+            <Loader size="lg" color="archival" />
           </Center>
         );
     }
@@ -235,6 +358,14 @@ export function ViewPage() {
       <ProgressPill loadingStatus={loadingStatus} state={state} />
       <TopBar
         data={data?.chartData}
+        chartType={chartType}
+        workspaceMode={workspaceMode}
+        onWorkspaceModeChange={setWorkspaceMode}
+        showChronicle={showChronicle}
+        archivalExports={chronicle?.exports}
+        personCount={data?.chartData.indis.length}
+        isLocalTree={isLocalTree}
+        onReloadLocalTree={isLocalTree ? reloadLocalTree : undefined}
         allowAllRelativesChart={sourceSpec?.source !== DataSourceEnum.WIKITREE}
         allowPrintAndDownload={chartType !== ChartType.Donatso}
         showingChart={
@@ -255,7 +386,6 @@ export function ViewPage() {
         onGoogleSignOut={onGoogleSignOut}
         onGoogleTokenAcquired={() => setHasGoogleToken(true)}
       />
-      <V4Banner standalone={standalone} />
       {renderMainArea()}
       {showAuthModal && failedFileId && (
         <GoogleAuthModal

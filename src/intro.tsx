@@ -164,34 +164,17 @@ export function Intro() {
   return (
     <div id="introContent">
       <div className="backgroundImage" />
-      <Card
-        className="intro"
-        padding={0}
-        radius="sm"
-        shadow="sm"
-        withBorder
-        style={{
-          width: 770,
-          maxWidth: '95vw',
-          margin: 'auto',
-          maxHeight: 'calc(100% - 16px)',
-          overflowY: 'auto',
-        }}
-      >
+      <Card className="intro-card" padding={0}>
         <Media greaterThanOrEqual="large">
-          <div
-            style={{
-              padding: '14px',
-              borderBottom: '1px solid rgba(34, 36, 38, 0.1)',
-            }}
-          >
+          <div className="intro-header">
             <Title
               order={2}
               style={{
-                fontSize: '18px',
+                fontFamily: 'var(--font-serif)',
+                fontSize: '22px',
                 fontWeight: 700,
-                lineHeight: 1.2857,
-                color: 'rgba(0, 0, 0, 0.85)',
+                lineHeight: 1.25,
+                color: 'var(--ink-primary)',
                 margin: 0,
               }}
             >
@@ -201,21 +184,21 @@ export function Intro() {
               />
             </Title>
           </div>
-          <div style={{display: 'flex', padding: '14px 0'}}>
-            <div style={{flex: '0 0 31.25%', padding: '0 14px'}}>
-              <Image src={logo} alt="Topola logo" radius={0} />
+          <div style={{display: 'flex', padding: '20px 8px'}}>
+            <div style={{flex: '0 0 30%', padding: '0 16px'}}>
+              <Image src={logo} alt="Topola logo" radius="md" />
             </div>
-            <div style={{flex: '0 0 68.75%', padding: '0 14px'}}>
+            <div style={{flex: '0 0 70%', padding: '0 16px'}}>
               <Contents />
             </div>
           </div>
         </Media>
         <Media at="small">
-          <div style={{padding: '14px'}}>
+          <div style={{padding: '18px'}}>
             <Image
               src={logo}
               alt="Topola logo"
-              radius={0}
+              radius="md"
               w={80}
               mx="auto"
               mb="md"

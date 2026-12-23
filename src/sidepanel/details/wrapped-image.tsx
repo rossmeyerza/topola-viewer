@@ -27,21 +27,24 @@ export function WrappedImage(props: Props) {
           maxWidth: '290px',
           margin: '0 auto',
           textAlign: 'center',
-          backgroundColor: '#f9f9f9',
-          boxShadow: '0px 1px 3px 0px #d4d4d5, 0px 0px 0px 1px #d4d4d5',
+          backgroundColor: 'var(--surface-muted)',
+          border: '1px solid var(--border)',
         }}
       >
         <IconPhotoFilled
-          size={56}
-          color="#767676"
-          style={{margin: '0 auto 10px', opacity: 0.6}}
+          size={52}
+          style={{
+            margin: '0 auto 10px',
+            opacity: 0.55,
+            color: 'var(--ink-muted)',
+          }}
         />
         <Text
           fw={700}
           style={{
             fontSize: '14px',
             lineHeight: 1.2857,
-            color: 'rgba(0, 0, 0, 0.85)',
+            color: 'var(--ink-primary)',
             wordBreak: 'break-all',
           }}
         >
@@ -50,9 +53,9 @@ export function WrappedImage(props: Props) {
         <Text
           fs="italic"
           style={{
-            fontSize: '14px',
+            fontSize: '13px',
             lineHeight: 1.2,
-            color: 'rgba(0, 0, 0, 0.4)',
+            color: 'var(--ink-muted)',
             marginTop: 5,
           }}
         >
@@ -154,12 +157,12 @@ export function WrappedImage(props: Props) {
           />
           <div
             style={{
-              backgroundColor: '#e8e8e8',
-              color: 'rgba(0, 0, 0, 0.6)',
+              backgroundColor: 'var(--surface-muted)',
+              color: 'var(--ink-secondary)',
               fontWeight: 700,
               fontSize: '12px',
               padding: '7px 14px',
-              borderRadius: '0 0 4px 4px',
+              borderRadius: '0 0 6px 6px',
               width: '100%',
             }}
           >

@@ -1,10 +1,16 @@
+import {Tooltip} from '@mantine/core';
+import {
+  IconArrowsMaximize,
+  IconFocusCentered,
+  IconMinus,
+  IconPlus,
+} from '@tabler/icons-react';
 import {useEffect, useMemo, useRef} from 'react';
 import {useIntl} from 'react-intl';
 import {PlaceDisplay} from '../sidepanel/config/config';
-import {Media} from '../util/media';
 import {DEFAULT_PLACE_DISPLAY_COUNT, shortenPlace} from '../util/place_util';
 import {usePrevious} from '../util/previous-hook';
-import {ChartProps} from './chart_types';
+import {ChartProps, ChartType} from './chart_types';
 import {ChartWrapper, ZOOM_FACTOR} from './chart_wrapper';
 
 export function Chart(props: ChartProps) {
@@ -59,8 +65,6 @@ export function Chart(props: ChartProps) {
   useEffect(() => {
     const propsWithProcessedData: ChartProps = {...props, data: processedData};
     if (prevProps) {
-      // Collapsed branches are kept when settings change, but not when
-      // expanding all branches or loading another tree.
       const expandAllChanged =
         props.expandAllRequest !== prevProps.expandAllRequest;
       if (expandAllChanged || props.data !== prevProps.data) {
@@ -78,6 +82,7 @@ export function Chart(props: ChartProps) {
         props.titles !== prevProps.titles ||
         props.placeDisplay !== prevProps.placeDisplay ||
         props.placeCount !== prevProps.placeCount ||
+        props.colorScheme !== prevProps.colorScheme ||
         intl.locale !== prevLocale;
       const limitsChanged =
         props.generationsUp !== prevProps.generationsUp ||
@@ -100,27 +105,74 @@ export function Chart(props: ChartProps) {
         initialRender: true,
         resetPosition: true,
       });
-      // Clear the loading pill now that the chart SVG is in the DOM.
       props.onFirstRender?.();
     }
   });
 
+  const canExpandAll =
+    props.chartType !== ChartType.Fancy &&
+    props.chartType !== ChartType.Donatso;
+
   return (
     <div id="svgContainer">
-      <Media greaterThanOrEqual="large" className="zoom">
-        <button
-          className="zoom-in"
-          onClick={() => chartWrapper.current.zoom(ZOOM_FACTOR)}
-        >
-          +
-        </button>
-        <button
-          className="zoom-out"
-          onClick={() => chartWrapper.current.zoom(1 / ZOOM_FACTOR)}
-        >
-          −
-        </button>
-      </Media>
+      <div className="canvas-dock" role="toolbar" aria-label="Canvas controls">
+        <Tooltip label="Zoom in" position="right">
+          <button
+            type="button"
+            className="canvas-dock-btn"
+            aria-label="Zoom in"
+            onClick={() => chartWrapper.current.zoom(ZOOM_FACTOR)}
+          >
+            <IconPlus size={17} stroke={2} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Zoom out" position="right">
+          <button
+            type="button"
+            className="canvas-dock-btn"
+            aria-label="Zoom out"
+            onClick={() => chartWrapper.current.zoom(1 / ZOOM_FACTOR)}
+          >
+            <IconMinus size={17} stroke={2} />
+          </button>
+        </Tooltip>
+        <div className="canvas-dock-divider" />
+        <Tooltip label="Re-centre on selected person" position="right">
+          <button
+            type="button"
+            className="canvas-dock-btn"
+            aria-label="Re-centre on selected person"
+            onClick={() => chartWrapper.current.resetView()}
+          >
+            <IconFocusCentered size={17} stroke={1.9} />
+          </button>
+        </Tooltip>
+        {canExpandAll && (
+          <Tooltip label="Expand all branches" position="right">
+            <button
+              type="button"
+              className="canvas-dock-btn"
+              aria-label="Expand all branches"
+              onClick={() => {
+                chartWrapper.current.expandAll();
+                if (props.data && prevProps) {
+                  chartWrapper.current.renderChart(
+                    {...props, data: processedData},
+                    intl,
+                    {
+                      initialRender: false,
+                      resetPosition: true,
+                      expandAll: true,
+                    },
+                  );
+                }
+              }}
+            >
+              <IconArrowsMaximize size={16} stroke={1.9} />
+            </button>
+          </Tooltip>
+        )}
+      </div>
       <svg id="chartSvg">
         <g id="chart" data-testid="chart" />
       </svg>

@@ -11,22 +11,20 @@ import {
 } from './use_search_shortcut';
 
 function getNameLine(result: SearchResult) {
-  const name = [result.indi.firstName, result.indi.lastName].join(' ').trim();
-  if (result.id.length > 8) {
-    return name;
-  }
-  return (
-    <>
-      {name} <i>({result.id})</i>
-    </>
-  );
+  return [result.indi.firstName, result.indi.lastName].join(' ').trim();
 }
 
 function getDescriptionLine(indi: PersonRecord, currentIntl: IntlShape) {
   const birthDate = formatDateOrRange(indi.birth, currentIntl);
   const deathDate = formatDateOrRange(indi.death, currentIntl);
+  if (!birthDate && !deathDate) {
+    return '';
+  }
   if (!deathDate) {
-    return birthDate;
+    return `b. ${birthDate}`;
+  }
+  if (!birthDate) {
+    return `d. ${deathDate}`;
   }
   return `${birthDate} – ${deathDate}`;
 }
@@ -60,25 +58,20 @@ export const SearchBar = React.memo(function SearchBar(props: Props) {
     }
   }, []);
 
-  const placeholder = props.hideShortcutHint
-    ? intl.formatMessage({
-        id: 'menu.search.placeholder',
-        defaultMessage: 'Search for people',
-      })
-    : intl.formatMessage({
-        id: 'menu.search.placeholder_with_shortcut',
-        defaultMessage: "Search for people (press '/')",
-      });
+  const placeholder = intl.formatMessage({
+    id: 'menu.search.placeholder',
+    defaultMessage: 'Search ancestors…',
+  });
 
   const hasResults = props.results.length > 0;
   const hasValue = props.value.trim().length > 0;
 
   return (
-    <div ref={wrapperRef} className="ui search">
+    <div ref={wrapperRef} className="archival-search-wrapper ui search">
       <Combobox
         store={combobox}
-        width={252}
-        position="bottom-start"
+        width={320}
+        position="bottom"
         shadow="md"
         onOptionSubmit={(val) => {
           props.onResultSelect(val);
@@ -94,70 +87,62 @@ export const SearchBar = React.memo(function SearchBar(props: Props) {
               combobox.openDropdown();
               combobox.updateSelectedOptionIndex();
             }}
-            onClick={() => combobox.openDropdown()}
+            onClick={() => {
+              if (hasValue) combobox.openDropdown();
+            }}
             onFocus={() => {
               if (hasValue) combobox.openDropdown();
             }}
             onBlur={() => combobox.closeDropdown()}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                if (hasResults) {
-                  props.onResultSelect(props.results[0].id);
-                  combobox.closeDropdown();
-                }
+              if (event.key === 'Enter' && hasResults) {
+                props.onResultSelect(props.results[0].id);
+                combobox.closeDropdown();
               }
             }}
+            leftSection={
+              <IconSearch
+                size={15}
+                stroke={2}
+                style={{color: 'var(--ink-muted)'}}
+              />
+            }
             rightSection={
-              <IconSearch size={16} stroke={2} color="rgba(0, 0, 0, 0.5)" />
+              !props.hideShortcutHint && !hasValue ? (
+                <kbd className="search-kbd">/</kbd>
+              ) : null
             }
             rightSectionPointerEvents="none"
             aria-keyshortcuts="/"
             size="sm"
             radius="xl"
-            w={230}
+            classNames={{input: 'archival-search-input'}}
           />
         </Combobox.Target>
 
         {hasValue && (
-          <Combobox.Dropdown className="results" p={0}>
-            <Combobox.Options>
+          <Combobox.Dropdown className="search-dropdown results" p={0}>
+            <Combobox.Options mah={340} style={{overflowY: 'auto'}}>
               {hasResults ? (
-                props.results.map((result, index) => (
-                  <Combobox.Option
-                    value={result.id}
-                    key={result.id}
-                    className="result"
-                    style={{
-                      padding: '10px 14px',
-                      borderBottom:
-                        index < props.results.length - 1
-                          ? '1px solid rgba(34, 36, 38, 0.1)'
-                          : 'none',
-                      borderRadius: 0,
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontWeight: 700,
-                        fontSize: '14px',
-                        color: 'rgba(0, 0, 0, 0.87)',
-                      }}
+                props.results.map((result) => {
+                  const desc = getDescriptionLine(result.indi, intl);
+                  return (
+                    <Combobox.Option
+                      value={result.id}
+                      key={result.id}
+                      className="search-result-option result"
                     >
-                      {getNameLine(result)}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '13px',
-                        color: 'rgba(0, 0, 0, 0.4)',
-                        marginTop: 2,
-                      }}
-                    >
-                      {getDescriptionLine(result.indi, intl)}
-                    </div>
-                  </Combobox.Option>
-                ))
+                      <div className="search-result-name">
+                        {getNameLine(result)}
+                      </div>
+                      {desc && (
+                        <div className="search-result-dates">{desc}</div>
+                      )}
+                    </Combobox.Option>
+                  );
+                })
               ) : (
-                <Combobox.Empty>
+                <Combobox.Empty style={{color: 'var(--ink-muted)'}}>
                   {intl.formatMessage({
                     id: 'menu.search.no_results',
                     defaultMessage: 'No results found',

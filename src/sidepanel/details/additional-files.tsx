@@ -21,12 +21,12 @@ export function AdditionalFiles({files}: Props) {
           key={index}
           icon={
             <IconPointFilled
-              size={12}
-              style={{color: 'rgba(0, 0, 0, 0.87)', verticalAlign: 'middle'}}
+              size={10}
+              style={{color: 'var(--accent)', verticalAlign: 'middle'}}
             />
           }
         >
-          <Text size="sm" fw={700} style={{lineHeight: 1.2857}}>
+          <Text size="sm" fw={700} style={{lineHeight: 1.3}}>
             <a target="_blank" href={file.url} rel="noopener noreferrer">
               {file.filename || file.url.split('/').pop() || file.url}
             </a>
@@ -34,7 +34,7 @@ export function AdditionalFiles({files}: Props) {
           {file.titl && (
             <Text
               size="sm"
-              style={{color: 'rgba(0, 0, 0, 0.7)', lineHeight: 1.35}}
+              style={{color: 'var(--ink-secondary)', lineHeight: 1.35}}
             >
               {file.titl}
             </Text>

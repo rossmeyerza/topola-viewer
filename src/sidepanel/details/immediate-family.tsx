@@ -1,4 +1,3 @@
-import {Text} from '@mantine/core';
 import {GedcomEntry} from 'parse-gedcom';
 import {FormattedMessage} from 'react-intl';
 import {parseGedcomDate} from 'topola/gedcom';
@@ -32,16 +31,12 @@ function mapSpousalFamily(
     (childSub) => !!gedcom.indis[pointerToId(childSub.data)],
   );
 
-  // Pre-parse dates to avoid redundant O(N log N) parsing inside sort comparator
   const mappedChildren = validChildren.map((childSub) => {
     const childEntry = gedcom.indis[pointerToId(childSub.data)];
     const birt = childEntry?.tree.find((sub) => sub.tag === 'BIRT');
     const dateSub = birt ? resolveDate(birt) : undefined;
     const parsedDate = dateSub ? parseGedcomDate(dateSub.data) : undefined;
-    return {
-      childEntry,
-      parsedDate,
-    };
+    return {childEntry, parsedDate};
   });
 
   const sortedChildren = mappedChildren
@@ -56,10 +51,6 @@ function mapSpousalFamily(
   };
 }
 
-/**
- * Renders the immediate family section of a person, displaying their parents,
- * spouses, and children.
- */
 export function ImmediateFamily(props: Props) {
   const personEntry = props.gedcom.indis[props.indi];
   if (!personEntry) {
@@ -68,14 +59,12 @@ export function ImmediateFamily(props: Props) {
 
   const entries = personEntry.tree;
 
-  // --- Parents Block Renderer ---
   const famcEntry = entries.find((sub) => sub.tag === 'FAMC');
   const parentalFamily = famcEntry
     ? props.gedcom.fams[pointerToId(famcEntry.data)]
     : undefined;
 
   const isParentalFamilyValid = parentalFamily?.tag === 'FAM';
-
   const husbEntry = isParentalFamilyValid
     ? parentalFamily?.tree.find((sub) => sub.tag === 'HUSB')
     : undefined;
@@ -85,143 +74,118 @@ export function ImmediateFamily(props: Props) {
 
   const fatherId = husbEntry ? pointerToId(husbEntry.data) : undefined;
   const fatherRecord = fatherId ? props.gedcom.indis[fatherId] : undefined;
-
   const motherId = wifeEntry ? pointerToId(wifeEntry.data) : undefined;
   const motherRecord = motherId ? props.gedcom.indis[motherId] : undefined;
-
   const hasParents = fatherRecord || motherRecord;
 
-  // --- Spouses and Children Block Renderer ---
   const famsEntries = entries.filter((sub) => sub.tag === 'FAMS');
   const spousalFamilies = famsEntries.map(
     (entry) => props.gedcom.fams[pointerToId(entry.data)],
   );
+  const validMappedFamilies = spousalFamilies
+    .filter(Boolean)
+    .map((familyRecord) =>
+      mapSpousalFamily(familyRecord, props.gedcom, props.indi),
+    )
+    .filter((group) => group.spouseRecord || group.children.length > 0);
 
-  const mappedFamilies = spousalFamilies.map((familyRecord) =>
-    mapSpousalFamily(familyRecord, props.gedcom, props.indi),
-  );
-
-  const validMappedFamilies = mappedFamilies.filter(
-    (group) => group.spouseRecord || group.children.length > 0,
-  );
-
-  const totalValidFams = validMappedFamilies.length;
-  const hasSpousesOrChildren = totalValidFams > 0;
-
-  if (!hasParents && !hasSpousesOrChildren) {
+  if (!hasParents && validMappedFamilies.length === 0) {
     return null;
   }
 
   return (
-    <div className="item">
-      <div className="content">
-        <div className="item-header">
-          <Text
-            span
-            className="header"
-            fw={700}
-            style={{
-              fontSize: '15px',
-              lineHeight: 1.2857,
-              color: 'rgba(0, 0, 0, 0.87)',
-            }}
-          >
-            <FormattedMessage
-              id="family.immediate_family"
-              defaultMessage="Immediate Family"
-            />
-          </Text>
-        </div>
-        {hasParents && (
-          <div className="parents-block">
+    <div className="details-section">
+      <div className="details-section-title">
+        <FormattedMessage
+          id="family.immediate_family"
+          defaultMessage="Immediate family"
+        />
+      </div>
+
+      {hasParents && (
+        <>
+          <div className="family-group-label">Parents</div>
+          <div className="family-chip-list">
             {fatherRecord && (
-              <div>
-                <strong>
-                  <FormattedMessage
-                    id="family.father"
-                    defaultMessage="Father"
-                  />
-                </strong>
-                : <PersonLink person={fatherRecord} />
+              <div className="family-chip">
+                <PersonLink person={fatherRecord} />
+                <span className="family-chip-role">
+                  <FormattedMessage id="family.father" defaultMessage="Father" />
+                </span>
               </div>
             )}
             {motherRecord && (
-              <div>
-                <strong>
-                  <FormattedMessage
-                    id="family.mother"
-                    defaultMessage="Mother"
-                  />
-                </strong>
-                : <PersonLink person={motherRecord} />
+              <div className="family-chip">
+                <PersonLink person={motherRecord} />
+                <span className="family-chip-role">
+                  <FormattedMessage id="family.mother" defaultMessage="Mother" />
+                </span>
               </div>
             )}
           </div>
-        )}
+        </>
+      )}
 
-        {validMappedFamilies.map((group) => {
-          const showUnknownSpouse = !group.spouseRecord && totalValidFams > 1;
-          return (
-            <div key={group.familyId} className="spousal-group">
-              {group.spouseRecord ? (
-                <div>
-                  <strong>
-                    {group.spouseTag === 'HUSB' ? (
-                      <FormattedMessage
-                        id="family.husband"
-                        defaultMessage="Husband"
-                      />
-                    ) : (
-                      <FormattedMessage
-                        id="family.wife"
-                        defaultMessage="Wife"
-                      />
-                    )}
-                  </strong>
-                  : <PersonLink person={group.spouseRecord} />
-                </div>
-              ) : showUnknownSpouse ? (
-                <div>
-                  <strong>
+      {validMappedFamilies.map((group) => {
+        const showUnknownSpouse =
+          !group.spouseRecord && validMappedFamilies.length > 1;
+        return (
+          <div key={group.familyId}>
+            {(group.spouseRecord || showUnknownSpouse) && (
+              <>
+                <div className="family-group-label">
+                  {group.spouseTag === 'HUSB' ? (
                     <FormattedMessage
-                      id="family.unknown_spouse"
-                      defaultMessage="Unknown Spouse"
+                      id="family.husband"
+                      defaultMessage="Husband"
                     />
-                  </strong>
+                  ) : (
+                    <FormattedMessage id="family.wife" defaultMessage="Wife" />
+                  )}
                 </div>
-              ) : null}
+                <div className="family-chip-list">
+                  <div className="family-chip">
+                    {group.spouseRecord ? (
+                      <PersonLink person={group.spouseRecord} />
+                    ) : (
+                      <span style={{color: 'var(--ink-muted)'}}>
+                        <FormattedMessage
+                          id="family.unknown_spouse"
+                          defaultMessage="Unknown spouse"
+                        />
+                      </span>
+                    )}
+                    <span className="family-chip-role">Spouse</span>
+                  </div>
+                </div>
+              </>
+            )}
 
-              {group.children.length > 0 && (
-                <div className="children-block">
-                  <div>
-                    <strong>
-                      {group.children.length === 1 ? (
-                        <FormattedMessage
-                          id="family.child"
-                          defaultMessage="Child"
-                        />
-                      ) : (
-                        <FormattedMessage
-                          id="family.children"
-                          defaultMessage="Children"
-                        />
-                      )}
-                    </strong>
-                    :&nbsp;
-                  </div>
-                  <div>
-                    {group.children.map((child) => (
-                      <div key={child.pointer}>
-                        <PersonLink person={child} />
-                      </div>
-                    ))}
-                  </div>
+            {group.children.length > 0 && (
+              <>
+                <div className="family-group-label">
+                  {group.children.length === 1 ? (
+                    <FormattedMessage id="family.child" defaultMessage="Child" />
+                  ) : (
+                    <FormattedMessage
+                      id="family.children"
+                      defaultMessage="Children"
+                    />
+                  )}
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                <div className="family-chip-list">
+                  {group.children.map((child) => (
+                    <div key={child.pointer} className="family-chip">
+                      <PersonLink person={child} />
+                      <span className="family-chip-role">Child</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

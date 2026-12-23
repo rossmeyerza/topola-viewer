@@ -81,9 +81,9 @@ export function EventExtras(props: Props) {
     minWidth: 28,
     minHeight: 28,
     borderRadius: '500em',
-    boxShadow: isActive ? 'none' : '0em 0em 0em 0.1em rgba(0, 0, 0, 0.1) inset',
-    backgroundColor: isActive ? '#1b1c1d' : 'transparent',
-    color: isActive ? '#ffffff' : 'rgba(0, 0, 0, 0.87)',
+    boxShadow: isActive ? 'none' : '0 0 0 1px var(--border) inset',
+    backgroundColor: isActive ? 'var(--accent)' : 'var(--surface-muted)',
+    color: isActive ? 'light-dark(#fffdf9, #10201a)' : 'var(--ink-secondary)',
     border: 'none',
   });
 
