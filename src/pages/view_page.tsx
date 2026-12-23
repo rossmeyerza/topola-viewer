@@ -19,7 +19,15 @@ import {useUrlState} from '../hooks/use_url_state';
 import {useWebMcpBridge} from '../hooks/use_webmcp_bridge';
 import {GoogleAuthModal} from '../menu/google_auth_modal';
 import {TopBar, type WorkspaceMode} from '../menu/top_bar';
-import {getGenerationsDown, getGenerationsUp} from '../sidepanel/config/config';
+import queryString from 'query-string';
+import {useLocation, useNavigate} from 'react-router';
+import {
+  GenerationLimit,
+  getGenerationsDown,
+  getGenerationsUp,
+} from '../sidepanel/config/config';
+import {FullTreeView} from '../views/full_tree_view';
+import {getUrlForArgs} from '../util/url_args';
 import {SidePanel} from '../sidepanel/side-panel';
 import {useColorScheme} from '../theme/color_scheme';
 import {analyticsEvent} from '../util/analytics';
@@ -49,6 +57,8 @@ export function ViewPage() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('tree');
   const [chronicle, setChronicle] = useState<LocalChronicleData | null>(null);
   const intl = useIntl();
+  const navigate = useNavigate();
+  const location = useLocation();
   const {resolved} = useColorScheme();
   const showChronicle = isLocalChronicleAvailable();
 
@@ -214,9 +224,51 @@ export function ViewPage() {
     void downloadSvg();
   }
 
+  const switchChartScope = useCallback(
+    (scope: 'direct' | 'relatives' | 'everyone') => {
+      const view =
+        scope === 'direct'
+          ? 'hourglass'
+          : scope === 'relatives'
+            ? 'relatives'
+            : 'everyone';
+      const search = queryString.parse(location.search);
+      if (search.view !== view) {
+        navigate(getUrlForArgs(location, {view}));
+      }
+    },
+    [location, navigate],
+  );
+
+  const setDepthUp = useCallback(
+    (depth: number | 'all') => {
+      if (depth === 'all') {
+        onConfigChange({generationsUp: GenerationLimit.ALL});
+      } else {
+        onConfigChange({
+          generationsUp: GenerationLimit.LIMITED,
+          generationsUpCount: depth,
+        });
+      }
+    },
+    [onConfigChange],
+  );
+
   function renderChart(selection: IndiInfo) {
     if (!data) {
       return null;
+    }
+    if (chartType === ChartType.Everyone) {
+      return (
+        <FullTreeView
+          data={data.chartData}
+          selection={selection}
+          anchorIndiId={anchorIndiId}
+          colorScheme={resolved}
+          onSelection={onSelection}
+          onFirstRender={() => setLoadingStatus('')}
+        />
+      );
     }
     if (chartType === ChartType.Donatso) {
       return (
@@ -315,24 +367,96 @@ export function ViewPage() {
                 }
               />
               <div className="pusher">
-                {bookmarks.length > 0 && (
-                  <nav
-                    className="quick-jump-bar"
-                    aria-label="Quick jump to key people"
-                  >
-                    <span className="quick-jump-label">Jump to</span>
-                    {bookmarks.map((bm) => (
+                <div className="canvas-control-strip">
+                  {bookmarks.length > 0 && (
+                    <nav
+                      className="quick-jump-inline"
+                      aria-label="Quick jump to key people"
+                    >
+                      <span className="quick-jump-label">Jump to</span>
+                      {bookmarks.map((bm) => (
+                        <button
+                          key={bm.id}
+                          type="button"
+                          className={`quick-jump-pill${selection.id === bm.id ? ' is-active' : ''}`}
+                          onClick={() => onSelection({id: bm.id, generation: 0})}
+                        >
+                          {bm.label}
+                        </button>
+                      ))}
+                    </nav>
+                  )}
+
+                  <div className="scope-depth-controls">
+                    <div
+                      className="mini-seg"
+                      role="group"
+                      aria-label="Tree scope"
+                    >
+                      <span className="mini-seg-label">Scope</span>
                       <button
-                        key={bm.id}
                         type="button"
-                        className={`quick-jump-pill${selection.id === bm.id ? ' is-active' : ''}`}
-                        onClick={() => onSelection({id: bm.id, generation: 0})}
+                        className={`mini-seg-btn${chartType === ChartType.Hourglass ? ' is-active' : ''}`}
+                        onClick={() => switchChartScope('direct')}
                       >
-                        {bm.label}
+                        Direct
                       </button>
-                    ))}
-                  </nav>
-                )}
+                      {sourceSpec?.source !== DataSourceEnum.WIKITREE && (
+                        <button
+                          type="button"
+                          className={`mini-seg-btn${chartType === ChartType.Relatives ? ' is-active' : ''}`}
+                          onClick={() => switchChartScope('relatives')}
+                        >
+                          Relatives
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`mini-seg-btn${chartType === ChartType.Everyone ? ' is-active' : ''}`}
+                        onClick={() => switchChartScope('everyone')}
+                      >
+                        Everyone
+                      </button>
+                    </div>
+
+                    {chartType !== ChartType.Everyone &&
+                      chartType !== ChartType.Donatso && (
+                        <>
+                          <span className="strip-divider" aria-hidden="true" />
+                          <div
+                            className="mini-seg"
+                            role="group"
+                            aria-label="Generations back"
+                          >
+                            <span className="mini-seg-label">Back</span>
+                            {([3, 5, 8] as const).map((n) => {
+                              const isActive =
+                                config.generationsUp ===
+                                  GenerationLimit.LIMITED &&
+                                config.generationsUpCount === n;
+                              return (
+                                <button
+                                  key={n}
+                                  type="button"
+                                  className={`mini-seg-btn${isActive ? ' is-active' : ''}`}
+                                  onClick={() => setDepthUp(n)}
+                                >
+                                  {n}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              className={`mini-seg-btn${config.generationsUp === GenerationLimit.ALL ? ' is-active' : ''}`}
+                              onClick={() => setDepthUp('all')}
+                            >
+                              All
+                            </button>
+                          </div>
+                        </>
+                      )}
+                  </div>
+                </div>
                 {renderChart(selection)}
               </div>
             </div>

@@ -221,7 +221,7 @@ function calculateScaleExtent(
   ])!;
 
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  return [max([0.1, zoomOutFactor])!, 2];
+  return [max([0.04, zoomOutFactor])!, 2];
 }
 
 function buildSchemes(
@@ -322,6 +322,42 @@ export class ChartWrapper {
       sel.call(this.zoomBehavior.scaleTo, 1);
     }
     this.syncViewport(layout, {animate: true, resetPosition: true});
+  }
+
+  fitToScreen() {
+    this.recenterOnFontLoad = false;
+    const layout = this.lastLayout;
+    const parent = select('#svgContainer').node() as Element | null;
+    if (!layout || !parent) {
+      return;
+    }
+    const [availW, availH] = getScrollbarAwareSize(parent);
+    const fitScale = Math.max(
+      0.04,
+      Math.min(
+        1,
+        (availW - 48) / Math.max(1, layout.size[0]),
+        (availH - 48) / Math.max(1, layout.size[1]),
+      ),
+    );
+    if (this.zoomBehavior) {
+      const sel = select(parent) as Selection<
+        Element,
+        unknown,
+        BaseType,
+        unknown
+      >;
+      sel.call(this.zoomBehavior.scaleTo, fitScale);
+    }
+    const offsetX = Math.max(0, (parent.clientWidth - layout.size[0] * fitScale) / 2);
+    const offsetY = Math.max(0, (parent.clientHeight - layout.size[1] * fitScale) / 2);
+    select('#chartSvg')
+      .attr('width', layout.size[0] * fitScale)
+      .attr('height', layout.size[1] * fitScale)
+      .attr('transform', `translate(${offsetX}, ${offsetY})`);
+    select('#chart').attr('transform', `scale(${fitScale})`);
+    parent.scrollLeft = Math.max(0, (layout.size[0] * fitScale - parent.clientWidth) / 2);
+    parent.scrollTop = Math.max(0, (layout.size[1] * fitScale - parent.clientHeight) / 2);
   }
 
   dispose() {

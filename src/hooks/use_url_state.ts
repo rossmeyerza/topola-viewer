@@ -1,9 +1,10 @@
 import {useCallback, useMemo, useRef} from 'react';
 import {useLocation, useNavigate} from 'react-router';
 import {PRIVATE_ID_PREFIX} from '../datasource/wikitree';
-import {Config, configToArgs} from '../sidepanel/config/config';
+import {Config, configToArgs, GenerationLimit} from '../sidepanel/config/config';
 import {analyticsEvent} from '../util/analytics';
 import {IndiInfo} from '../util/gedcom_util';
+import {isLocalTreeAvailable} from '../util/local_tree';
 import {getArguments, getUrlForArgs} from '../util/url_args';
 
 type LocationLike = {pathname: string; search: string; hash: string};
@@ -128,7 +129,12 @@ export function useUrlState() {
   const onConfigChange = useCallback(
     (patch: Partial<Config>) => {
       const currentConfig = getArguments(getBaseLocation()).config;
-      updateUrl(configToArgs({...currentConfig, ...patch}), {replace: true});
+      const merged = {...currentConfig, ...patch};
+      const urlArgs = configToArgs(merged);
+      if (isLocalTreeAvailable() && merged.generationsUp === GenerationLimit.ALL) {
+        urlArgs.gu = 'all';
+      }
+      updateUrl(urlArgs, {replace: true});
     },
     [getBaseLocation, updateUrl],
   );

@@ -111,6 +111,8 @@ function getViewLabel(chartType?: ChartType): string {
       return 'Fancy tree';
     case ChartType.Transit:
       return 'Transit map';
+    case ChartType.Everyone:
+      return 'Everyone';
     case ChartType.Hourglass:
     default:
       return 'Hourglass';
@@ -258,6 +260,13 @@ export function TopBar(props: Props) {
             id="menu.transit"
             defaultMessage="Transit map (experimental)"
           />
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
+          leftSection={<IconSitemap size={16} />}
+          onClick={() => changeView('everyone')}
+        >
+          Everyone (full tree)
         </Menu.Item>
       </>
     );

@@ -2007,3 +2007,151 @@ div.ui.errorPopup.message {
     grid-column: 1 / -1;
   }
 }
+
+/* Canvas control strip (Jump to + Scope + Depth back) */
+.canvas-control-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
+  min-height: 42px;
+  flex-shrink: 0;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.canvas-control-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-jump-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick-jump-inline::-webkit-scrollbar {
+  display: none;
+}
+
+.scope-depth-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.strip-divider {
+  width: 1px;
+  height: 20px;
+  background-color: var(--border);
+}
+
+.mini-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background-color: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.mini-seg-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
+}
+
+.mini-seg-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mini-seg-btn:hover {
+  color: var(--ink-primary);
+  background-color: var(--surface-hover);
+}
+
+.mini-seg-btn.is-active {
+  background-color: var(--accent);
+  color: light-dark(#fffdf9, #10201a);
+}
+
+/* Full-graph Everyone canvas */
+.full-tree-container {
+  overflow: hidden !important;
+  position: relative;
+}
+
+.full-tree-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+}
+
+.full-tree-svg:active {
+  cursor: grabbing;
+}
+
+.full-tree-node {
+  cursor: pointer;
+}
+
+.full-tree-badge {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background-color: var(--surface-elevated);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.full-tree-island-btn {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bronze-soft);
+  color: var(--bronze);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.full-tree-island-btn:hover {
+  background-color: var(--bronze);
+  color: light-dark(#fffdf9, #1a1510);
+}

@@ -2,6 +2,7 @@ import {Tooltip} from '@mantine/core';
 import {
   IconArrowsMaximize,
   IconFocusCentered,
+  IconMaximize,
   IconMinus,
   IconPlus,
 } from '@tabler/icons-react';
@@ -145,6 +146,16 @@ export function Chart(props: ChartProps) {
             onClick={() => chartWrapper.current.resetView()}
           >
             <IconFocusCentered size={17} stroke={1.9} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Fit entire tree on screen" position="right">
+          <button
+            type="button"
+            className="canvas-dock-btn"
+            aria-label="Fit entire tree on screen"
+            onClick={() => chartWrapper.current.fitToScreen()}
+          >
+            <IconMaximize size={16} stroke={1.9} />
           </button>
         </Tooltip>
         {canExpandAll && (

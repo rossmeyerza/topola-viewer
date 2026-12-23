@@ -124,6 +124,7 @@ export function getArguments(
     ['fancy', ChartType.Fancy],
     ['donatso', ChartType.Donatso],
     ['transit', ChartType.Transit],
+    ['everyone', ChartType.Everyone],
   ]);
 
   const hash = getParam('file');
@@ -211,11 +212,14 @@ export function getArguments(
   }
 
   const config = argsToConfig(search);
+  const rawGu = getParam('gu');
   const defaultLocalGenUp =
-    !getParam('gu') && isLocalTreeAvailable()
+    rawGu === undefined && isLocalTreeAvailable()
       ? getLocalDefaultGenUp()
       : undefined;
-  if (defaultLocalGenUp !== undefined) {
+  if (rawGu === 'all') {
+    config.generationsUp = GenerationLimit.ALL;
+  } else if (defaultLocalGenUp !== undefined) {
     config.generationsUp = GenerationLimit.LIMITED;
     config.generationsUpCount = defaultLocalGenUp;
   }
